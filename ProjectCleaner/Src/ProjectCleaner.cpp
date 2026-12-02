@@ -23,6 +23,8 @@
 
 #include	"ProjectCleanerPalette.hpp"
 #include	"ProjectCleanerCompat.hpp"
+#include	"ProjectCleanerUpdater.hpp"
+#include	"ProjectCleanerVersion.h"
 #include	"DGModule.hpp"
 
 // =============================================================================
@@ -151,6 +153,50 @@
 #define RS_WALL_VOLUME_NO_SEL	118	// "No walls selected."
 #define RS_WALL_VOLUME_WRONG_WINDOW	119	// "Volume works on floor plan and 3D."
 #define RS_WALL_VOLUME		120	// "Volume, m?"
+#define RS_SCAN_MORE_PREFIX	121	// "... and N more"
+#define RS_SCAN_CLIPBOARD_NOTE	122	// "Full list copied to clipboard."
+#define RS_TBL_NUM			123	// "#"
+#define RS_TBL_NAME			124	// "Name"
+#define RS_TBL_YES			125	// "Yes"
+#define RS_TBL_NO			126	// "No"
+#define RS_TBL_LAYER_NAME	127	// "Layer name"
+#define RS_TBL_HIDDEN		128	// "Hidden"
+#define RS_TBL_LOCKED		129	// "Locked"
+#define RS_TBL_VIEW_ID		130	// "ID"
+#define RS_TBL_VIEW_NAME	131	// "View name"
+#define RS_TBL_TYPE			132	// "Type"
+#define RS_TBL_FOLDER		133	// "Folder"
+#define RS_VIEWTYPE_STORY	134
+#define RS_VIEWTYPE_SECTION	135
+#define RS_VIEWTYPE_ELEVATION	136
+#define RS_VIEWTYPE_INTELEV	137
+#define RS_VIEWTYPE_DETAIL	138
+#define RS_VIEWTYPE_WORKSHEET	139
+#define RS_VIEWTYPE_3DDOC	140
+#define RS_VIEWTYPE_PERSPECTIVE	141
+#define RS_VIEWTYPE_AXONOMETRY	142
+#define RS_VIEWTYPE_CAMERA	143
+#define RS_VIEWTYPE_SCHEDULE	144
+#define RS_VIEWTYPE_LIST	145
+#define RS_VIEWTYPE_OTHER	146
+#define RS_TBL_LIB_NAME		147	// "Part name"
+#define RS_TBL_LIB_PATH		148	// "Library path"
+#define RS_LIBTYPE_OBJECT	149
+#define RS_LIBTYPE_WINDOW	150
+#define RS_LIBTYPE_DOOR		151
+#define RS_LIBTYPE_LAMP		152
+#define RS_LIBTYPE_ZONE		153
+#define RS_LIBTYPE_LABEL	154
+#define RS_LIBTYPE_MACRO	155
+#define RS_LIBTYPE_SKYLIGHT	156
+#define RS_LIBTYPE_OPENING	157
+#define RS_LIBTYPE_PICT		158
+#define RS_LIBTYPE_OTHER	159
+#define RS_TBL_MASTER_NAME	160	// "Master layout name"
+#define RS_TBL_WIDTH_MM		161	// "Width, mm"
+#define RS_TBL_HEIGHT_MM	162	// "Height, mm"
+
+static const UInt32 kMaxScanReportItems = 10;
 
 // =============================================================================
 // Resource helpers
@@ -177,7 +223,59 @@ static GS::UniString	FormatSafe (const GS::UniString& text)
 	return result;
 }
 
+static GS::UniString	SanitizeTsvCell (const GS::UniString& value)
+{
+	GS::UniString result = value;
+	result.ReplaceAll ("\t", " ");
+	result.ReplaceAll ("\r", " ");
+	result.ReplaceAll ("\n", " ");
+	return result;
+}
+
+static void	AppendTsvRow (GS::UniString& target, const GS::Array<GS::UniString>& cells)
+{
+	if (!target.IsEmpty ())
+		target.Append ("\r\n");
+
+	for (UIndex i = 0; i < cells.GetSize (); i++) {
+		if (i > 0)
+			target.Append ("\t");
+		target.Append (SanitizeTsvCell (cells[i]));
+	}
+}
+
+static void	AppendCompactPreviewList (GS::UniString& report,
+									  const GS::UniString& listHeader,
+									  const GS::Array<GS::UniString>& displayLines,
+									  UInt32 totalCount)
+{
+	report.Append ("\n\n");
+	report.Append (listHeader);
+
+	const UInt32 previewCount = displayLines.GetSize ();
+	const UInt32 limit = (previewCount < kMaxScanReportItems) ? previewCount : kMaxScanReportItems;
+	for (UIndex i = 0; i < limit; i++) {
+		report.Append ("\n- ");
+		report.Append (displayLines[i]);
+	}
+
+	if (totalCount > kMaxScanReportItems) {
+		report.Append ("\n");
+		report.Append (GetResString (STR_RES_REPORT, RS_SCAN_MORE_PREFIX));
+		AppendNumber (report, totalCount - kMaxScanReportItems);
+	}
+}
+
+static GS::UniString	FormatMm (double val)
+{
+	const double rounded = floor (val + 0.5);
+	if (fabs (val - rounded) < 0.05)
+		return GS::UniString::Printf ("%.0f", rounded);
+	return GS::UniString::Printf ("%.1f", val);
+}
+
 // Forward declarations: helpers are defined after the commands that use them
+static void	CopyTextToClipboard (const GS::UniString& text);
 static void	ShowInfoAlert (const GS::UniString& text);
 static bool	IsMeasurementDatabaseType (API_WindowTypeID typeID);
 static bool	IsWallVolumeWindowActive (API_WindowTypeID typeID);
@@ -211,7 +309,9 @@ static bool	GetMapRootItem (API_NavigatorMapID mapId, API_NavigatorItem* rootIte
 }
 
 static GSErrCode	CollectNavigatorItems (const API_NavigatorItem& parent, Int32 depth,
-										   GS::Array<API_NavigatorItem>* outItems)
+										   const GS::UniString& currentFolder,
+										   GS::Array<API_NavigatorItem>* outItems,
+										   GS::Array<GS::UniString>* outFolders = nullptr)
 {
 	if (depth > 64 || outItems == nullptr)
 		return NoError;
@@ -225,7 +325,20 @@ static GSErrCode	CollectNavigatorItems (const API_NavigatorItem& parent, Int32 d
 
 	for (const API_NavigatorItem& child : children) {
 		outItems->Push (child);
-		GSErrCode childErr = CollectNavigatorItems (child, depth + 1, outItems);
+		if (outFolders != nullptr)
+			outFolders->Push (currentFolder);
+
+		GS::UniString nextFolder = currentFolder;
+		if (child.itemType == API_FolderNavItem || child.itemType == API_CameraSetNavItem) {
+			GS::UniString childName (child.uName);
+			if (!childName.IsEmpty ()) {
+				if (!nextFolder.IsEmpty ())
+					nextFolder.Append (" / ");
+				nextFolder.Append (childName);
+			}
+		}
+
+		GSErrCode childErr = CollectNavigatorItems (child, depth + 1, nextFolder, outItems, outFolders);
 		if (childErr != NoError)
 			return childErr;
 	}
@@ -237,15 +350,42 @@ static GSErrCode	CollectNavigatorItems (const API_NavigatorItem& parent, Int32 d
 // by any drawing placed in the Layout Book
 // =============================================================================
 
-static GSErrCode	ScanUnusedViews (UIndex* totalViews, GS::Array<API_NavigatorItem>* unusedViews)
+struct UnusedViewInfo {
+	API_NavigatorItem	item;
+	GS::UniString		folder;
+};
+
+static GS::UniString	GetViewTypeName (API_NavigatorItemTypeID itemType)
+{
+	switch (itemType) {
+		case API_StoryNavItem:				return GetResString (STR_RES_REPORT, RS_VIEWTYPE_STORY);
+		case API_SectionNavItem:			return GetResString (STR_RES_REPORT, RS_VIEWTYPE_SECTION);
+		case API_ElevationNavItem:			return GetResString (STR_RES_REPORT, RS_VIEWTYPE_ELEVATION);
+		case API_InteriorElevationNavItem:	return GetResString (STR_RES_REPORT, RS_VIEWTYPE_INTELEV);
+		case API_DetailDrawingNavItem:		return GetResString (STR_RES_REPORT, RS_VIEWTYPE_DETAIL);
+		case API_WorksheetDrawingNavItem:	return GetResString (STR_RES_REPORT, RS_VIEWTYPE_WORKSHEET);
+		case API_DocumentFrom3DNavItem:		return GetResString (STR_RES_REPORT, RS_VIEWTYPE_3DDOC);
+		case API_PerspectiveNavItem:		return GetResString (STR_RES_REPORT, RS_VIEWTYPE_PERSPECTIVE);
+		case API_AxonometryNavItem:			return GetResString (STR_RES_REPORT, RS_VIEWTYPE_AXONOMETRY);
+		case API_CameraNavItem:
+		case API_CameraSetNavItem:			return GetResString (STR_RES_REPORT, RS_VIEWTYPE_CAMERA);
+		case API_ScheduleNavItem:			return GetResString (STR_RES_REPORT, RS_VIEWTYPE_SCHEDULE);
+		case API_ListNavItem:
+		case API_TextListNavItem:			return GetResString (STR_RES_REPORT, RS_VIEWTYPE_LIST);
+		default:							return GetResString (STR_RES_REPORT, RS_VIEWTYPE_OTHER);
+	}
+}
+
+static GSErrCode	ScanUnusedViews (UIndex* totalViews, GS::Array<UnusedViewInfo>* unusedViews)
 {
 	// 1. Collect all items of the Public View Map
 	GS::Array<API_NavigatorItem> viewModelItems;
+	GS::Array<GS::UniString> viewFolders;
 	{
 		API_NavigatorItem root;
 		if (!GetMapRootItem (API_PublicViewMap, &root))
 			return Error;
-		GSErrCode err = CollectNavigatorItems (root, 0, &viewModelItems);
+		GSErrCode err = CollectNavigatorItems (root, 0, GS::UniString (), &viewModelItems, &viewFolders);
 		if (err != NoError)
 			return err;
 	}
@@ -257,7 +397,7 @@ static GSErrCode	ScanUnusedViews (UIndex* totalViews, GS::Array<API_NavigatorIte
 		API_NavigatorItem root;
 		if (!GetMapRootItem (API_LayoutMap, &root))
 			return Error;
-		GSErrCode err = CollectNavigatorItems (root, 0, &layoutItems);
+		GSErrCode err = CollectNavigatorItems (root, 0, GS::UniString (), &layoutItems);
 		if (err != NoError)
 			return err;
 
@@ -270,12 +410,13 @@ static GSErrCode	ScanUnusedViews (UIndex* totalViews, GS::Array<API_NavigatorIte
 	// 3. Views that are not referenced anywhere = cleanup candidates
 	*totalViews = 0;
 	unusedViews->Clear ();
-	for (const API_NavigatorItem& item : viewModelItems) {
+	for (UIndex i = 0; i < viewModelItems.GetSize (); i++) {
+		const API_NavigatorItem& item = viewModelItems[i];
 		if (item.itemType == API_FolderNavItem)
 			continue;
 		(*totalViews)++;
 		if (!usedGuids.Contains (item.guid))
-			unusedViews->Push (item);
+			unusedViews->Push ({ item, viewFolders[i] });
 	}
 	return NoError;
 }
@@ -284,23 +425,198 @@ static GSErrCode	ScanUnusedViews (UIndex* totalViews, GS::Array<API_NavigatorIte
 // Embedded library scanner
 // =============================================================================
 
-static void	CollectUsedLibInds (API_ElemTypeID elemType,
-								const std::function<Int32 (const API_Element&)>& getLibInd,
-								GS::Array<Int32>* usedLibInds)
+static void	AddUsedLibInd (GS::HashSet<Int32>& usedLibInds, Int32 libInd)
+{
+	if (libInd > 0)
+		usedLibInds.Add (libInd);
+}
+
+static void	AddUsedMarkerLibInd (GS::HashSet<Int32>& usedLibInds, const API_Guid& markerGuid)
+{
+	if (markerGuid == APINULLGuid)
+		return;
+	API_Element mk = {};
+	mk.header.guid = markerGuid;
+	if (ACAPI_Element_Get (&mk) == NoError && mk.header.type == API_ObjectID)
+		AddUsedLibInd (usedLibInds, mk.object.libInd);
+}
+
+static void	CollectElementsOfType (API_ElemTypeID elemType,
+								   const std::function<void (const API_Element&)>& onElem)
 {
 	GS::Array<API_Guid> elemList;
 	if (ACAPI_Element_GetElemList (elemType, &elemList) != NoError)
 		return;
 
 	for (const API_Guid& elemGuid : elemList) {
-		API_Element element;
-		BNZeroMemory (&element, sizeof (API_Element));
+		API_Element element = {};
 		element.header.guid = elemGuid;
-		if (ACAPI_Element_Get (&element) != NoError)
+		if (ACAPI_Element_Get (&element) == NoError)
+			onElem (element);
+	}
+}
+
+static void	CollectUsedCurtainWallLibInds (GS::HashSet<Int32>& usedLibInds)
+{
+	CollectElementsOfType (API_CurtainWallID, [&] (const API_Element& cwElem) {
+		AddUsedLibInd (usedLibInds, cwElem.curtainWall.cornerFrameData.libInd);
+		AddUsedLibInd (usedLibInds, cwElem.curtainWall.boundaryFrameData.libInd);
+		AddUsedLibInd (usedLibInds, cwElem.curtainWall.junctionData.libInd);
+		AddUsedLibInd (usedLibInds, cwElem.curtainWall.accessoryData.libInd);
+
+		API_ElementMemo memo = {};
+		if (ACAPI_Element_GetMemo (cwElem.header.guid, &memo) == NoError) {
+			if (memo.cWallFrames != nullptr) {
+				for (UInt32 i = 0; i < cwElem.curtainWall.nFrames; i++)
+					AddUsedLibInd (usedLibInds, memo.cWallFrames[i].libInd);
+			}
+			if (memo.cWallFrameDefaults != nullptr) {
+				for (UInt32 i = 0; i < cwElem.curtainWall.nFrameDefaults; i++)
+					AddUsedLibInd (usedLibInds, memo.cWallFrameDefaults[i].libInd);
+			}
+			if (memo.cWallPanels != nullptr) {
+				for (UInt32 i = 0; i < cwElem.curtainWall.nPanels; i++) {
+					if (!memo.cWallPanels[i].hidden && memo.cWallPanels[i].hasSymbol)
+						AddUsedLibInd (usedLibInds, memo.cWallPanels[i].libInd);
+				}
+			}
+			if (memo.cWallPanelDefaults != nullptr) {
+				for (UInt32 i = 0; i < cwElem.curtainWall.nPanelDefaults; i++)
+					AddUsedLibInd (usedLibInds, memo.cWallPanelDefaults[i].libInd);
+			}
+			if (memo.cWallJunctions != nullptr) {
+				for (UInt32 i = 0; i < cwElem.curtainWall.nJunctions; i++)
+					AddUsedLibInd (usedLibInds, memo.cWallJunctions[i].libInd);
+			}
+			if (memo.cWallAccessories != nullptr) {
+				for (UInt32 i = 0; i < cwElem.curtainWall.nAccessories; i++)
+					AddUsedLibInd (usedLibInds, memo.cWallAccessories[i].libInd);
+			}
+			ACAPI_DisposeElemMemoHdls (&memo);
+		}
+	});
+}
+
+static void	CollectUsedLibIndsInCurrentDatabase (bool isModelDb, GS::HashSet<Int32>& usedLibInds)
+{
+	CollectElementsOfType (API_ObjectID,	[&] (const API_Element& e) { AddUsedLibInd (usedLibInds, e.object.libInd); });
+	CollectElementsOfType (API_LampID,		[&] (const API_Element& e) { AddUsedLibInd (usedLibInds, e.lamp.libInd); });
+	CollectElementsOfType (API_LabelID,		[&] (const API_Element& e) {
+		if (e.label.labelClass == APILblClass_Symbol)
+			AddUsedLibInd (usedLibInds, e.label.u.symbol.libInd);
+	});
+	CollectElementsOfType (API_DrawingID,	[&] (const API_Element& e) { AddUsedLibInd (usedLibInds, e.drawing.title.libInd); });
+	CollectElementsOfType (API_DetailID,	[&] (const API_Element& e) { AddUsedMarkerLibInd (usedLibInds, e.detail.markId); });
+	CollectElementsOfType (API_WorksheetID,	[&] (const API_Element& e) { AddUsedMarkerLibInd (usedLibInds, e.worksheet.markId); });
+	CollectElementsOfType (API_ChangeMarkerID, [&] (const API_Element& e) { AddUsedMarkerLibInd (usedLibInds, e.changeMarker.markerGuid); });
+
+	if (!isModelDb)
+		return;
+
+	CollectElementsOfType (API_DoorID, [&] (const API_Element& e) {
+		AddUsedLibInd (usedLibInds, e.door.openingBase.libInd);
+		AddUsedMarkerLibInd (usedLibInds, e.door.openingBase.markGuid);
+	});
+	CollectElementsOfType (API_WindowID, [&] (const API_Element& e) {
+		AddUsedLibInd (usedLibInds, e.window.openingBase.libInd);
+		AddUsedMarkerLibInd (usedLibInds, e.window.openingBase.markGuid);
+	});
+	CollectElementsOfType (API_SkylightID, [&] (const API_Element& e) {
+		AddUsedLibInd (usedLibInds, e.skylight.openingBase.libInd);
+		AddUsedMarkerLibInd (usedLibInds, e.skylight.openingBase.markGuid);
+	});
+	CollectElementsOfType (API_ZoneID,		[&] (const API_Element& e) { AddUsedLibInd (usedLibInds, e.zone.libInd); });
+	CollectElementsOfType (API_CutPlaneID,	[&] (const API_Element& e) {
+		AddUsedMarkerLibInd (usedLibInds, e.cutPlane.segment.begMarkerId);
+		AddUsedMarkerLibInd (usedLibInds, e.cutPlane.segment.midMarkerId);
+		AddUsedMarkerLibInd (usedLibInds, e.cutPlane.segment.endMarkerId);
+	});
+	CollectElementsOfType (API_ElevationID,	[&] (const API_Element& e) {
+		AddUsedMarkerLibInd (usedLibInds, e.elevation.segment.begMarkerId);
+		AddUsedMarkerLibInd (usedLibInds, e.elevation.segment.midMarkerId);
+		AddUsedMarkerLibInd (usedLibInds, e.elevation.segment.endMarkerId);
+	});
+	CollectElementsOfType (API_InteriorElevationID, [&] (const API_Element& e) {
+		AddUsedMarkerLibInd (usedLibInds, e.interiorElevation.markerGuid);
+		API_ElementMemo memo = {};
+		if (ACAPI_Element_GetMemo (e.header.guid, &memo) == NoError) {
+			if (memo.intElevSegments != nullptr) {
+				for (UInt32 i = 0; i < e.interiorElevation.nSegments; i++) {
+					AddUsedMarkerLibInd (usedLibInds, memo.intElevSegments[i].begMarkerId);
+					AddUsedMarkerLibInd (usedLibInds, memo.intElevSegments[i].midMarkerId);
+					AddUsedMarkerLibInd (usedLibInds, memo.intElevSegments[i].endMarkerId);
+				}
+			}
+			ACAPI_DisposeElemMemoHdls (&memo);
+		}
+	});
+	CollectUsedCurtainWallLibInds (usedLibInds);
+}
+
+class SavedDatabaseGuard {
+private:
+	API_DatabaseInfo	saved;
+	bool				hasSaved;
+
+public:
+	SavedDatabaseGuard ():
+		hasSaved (false)
+	{
+		BNZeroMemory (&saved, sizeof (saved));
+		hasSaved = (PC_GetCurrentDatabase (&saved) == NoError);
+	}
+
+	~SavedDatabaseGuard ()
+	{
+		if (hasSaved)
+			PC_ChangeCurrentDatabase (&saved);
+	}
+
+	const API_DatabaseInfo&	GetSaved () const	{ return saved; }
+	bool					HasSaved () const	{ return hasSaved; }
+};
+
+static void	CollectUsedLibIndsAcrossAllDatabases (GS::HashSet<Int32>& usedLibInds)
+{
+	SavedDatabaseGuard dbGuard;
+
+	// Floor Plan (model)
+	if (dbGuard.HasSaved () && dbGuard.GetSaved ().typeID == APIWind_FloorPlanID) {
+		CollectUsedLibIndsInCurrentDatabase (true, usedLibInds);
+	} else {
+		API_DatabaseInfo floorDb = {};
+		floorDb.typeID = APIWind_FloorPlanID;
+		if (PC_ChangeCurrentDatabase (&floorDb) == NoError)
+			CollectUsedLibIndsInCurrentDatabase (true, usedLibInds);
+	}
+
+	struct DbGroupSpec {
+		GSErrCode			(*getDbs) (GS::Array<API_DatabaseUnId>*);
+		API_DatabaseTypeID	dbTypeID;
+		bool				isModelDb;
+	};
+	static const DbGroupSpec kDbGroups[] = {
+		{ PC_GetLayoutDatabases,			APIWind_LayoutID,				false },
+		{ PC_GetMasterLayoutDatabases,		APIWind_MasterLayoutID,			false },
+		{ PC_GetSectionDatabases,			APIWind_SectionID,				true  },
+		{ PC_GetElevationDatabases,			APIWind_ElevationID,			true  },
+		{ PC_GetInteriorElevationDatabases,	APIWind_InteriorElevationID,	true  },
+		{ PC_GetDetailDatabases,			APIWind_DetailID,				true  },
+		{ PC_GetWorksheetDatabases,			APIWind_WorksheetID,			true  },
+		{ PC_GetDocumentFrom3DDatabases,	APIWind_DocumentFrom3DID,		true  }
+	};
+
+	for (const DbGroupSpec& spec : kDbGroups) {
+		GS::Array<API_DatabaseUnId> dbIds;
+		if (spec.getDbs (&dbIds) != NoError)
 			continue;
-		Int32 libInd = getLibInd (element);
-		if (libInd > 0 && !usedLibInds->Contains (libInd))
-			usedLibInds->Push (libInd);
+		for (const API_DatabaseUnId& dbId : dbIds) {
+			API_DatabaseInfo dbInfo = {};
+			dbInfo.typeID = spec.dbTypeID;
+			dbInfo.databaseUnId = dbId;
+			if (PC_ChangeCurrentDatabase (&dbInfo) == NoError)
+				CollectUsedLibIndsInCurrentDatabase (spec.isModelDb, usedLibInds);
+		}
 	}
 }
 
@@ -332,13 +648,111 @@ static GSErrCode	GetEmbeddedLibraryLocation (IO::Location* embeddedLocation, boo
 
 struct EmbeddedLibPartInfo {
 	Int32				index;
+	API_LibTypeID		typeID;
 	GS::UniString		name;
+	GS::UniString		relPath;
 	IO::Location		location;
 };
 
+static GS::UniString	GetEmbeddedRelPath (const IO::Location& embeddedLocation, const IO::Location& partLocation)
+{
+	const USize rootLen = embeddedLocation.GetLocalLength ();
+	const USize partLen = partLocation.GetLocalLength ();
+	if (partLen > rootLen) {
+		GS::UniString rel;
+		for (UIndex i = rootLen; i < partLen; i++) {
+			IO::Name seg;
+			if (partLocation.GetLocalName (i, &seg) != NoError)
+				break;
+			if (!rel.IsEmpty ())
+				rel.Append ("/");
+			rel.Append (seg.ToString ());
+		}
+		if (!rel.IsEmpty ())
+			return rel;
+	}
+	return partLocation.ToDisplayText ();
+}
+
+static GS::UniString	GetLibTypeName (API_LibTypeID typeID)
+{
+	switch (typeID) {
+		case APILib_ObjectID:			return GetResString (STR_RES_REPORT, RS_LIBTYPE_OBJECT);
+		case APILib_WindowID:			return GetResString (STR_RES_REPORT, RS_LIBTYPE_WINDOW);
+		case APILib_DoorID:				return GetResString (STR_RES_REPORT, RS_LIBTYPE_DOOR);
+		case APILib_LampID:				return GetResString (STR_RES_REPORT, RS_LIBTYPE_LAMP);
+		case APILib_RoomID:				return GetResString (STR_RES_REPORT, RS_LIBTYPE_ZONE);
+		case APILib_LabelID:			return GetResString (STR_RES_REPORT, RS_LIBTYPE_LABEL);
+		case APILib_MacroID:			return GetResString (STR_RES_REPORT, RS_LIBTYPE_MACRO);
+		case APILib_SkylightID:			return GetResString (STR_RES_REPORT, RS_LIBTYPE_SKYLIGHT);
+		case APILib_OpeningSymbolID:	return GetResString (STR_RES_REPORT, RS_LIBTYPE_OPENING);
+		case APILib_PictID:				return GetResString (STR_RES_REPORT, RS_LIBTYPE_PICT);
+		default:						return GetResString (STR_RES_REPORT, RS_LIBTYPE_OTHER);
+	}
+}
+
+struct LibPartDepIndex {
+	Int32											libCount = 0;
+	GS::Array<API_LibTypeID>						typeByIdx;
+	GS::Array<GS::UniString>						parentUnIdByIdx;
+	GS::HashTable<GS::UniString, Int32>				unIdToIdx;
+	GS::HashTable<GS::UniString, GS::Array<Int32>>	nameToIndices;
+};
+
+static bool	IsNullUnIdStr (const GS::UniString& s)
+{
+	if (s.IsEmpty ())
+		return true;
+	for (UIndex i = 0; i < s.GetLength (); i++) {
+		GS::uchar_t c = s[i];
+		if (c != '0' && c != '-')
+			return false;
+	}
+	return true;
+}
+
+static GS::UniString	NormalizeLibNameKey (const GS::UniString& raw)
+{
+	GS::UniString key = raw;
+	key.Trim ();
+	key.ReplaceAll ("\\", "/");
+	const UIndex slashPos = key.FindLast ('/');
+	if (slashPos != MaxUIndex && slashPos + 1 < key.GetLength ())
+		key = key.GetSubstring (slashPos + 1, key.GetLength () - (slashPos + 1));
+	key.Trim ();
+	key.SetToLowerCase ();
+	return key;
+}
+
+static void	AddNameKeyIndex (GS::HashTable<GS::UniString, GS::Array<Int32>>& map,
+							 const GS::UniString& rawName, Int32 libInd)
+{
+	const GS::UniString key = NormalizeLibNameKey (rawName);
+	if (key.IsEmpty ())
+		return;
+
+	auto addKey = [&] (const GS::UniString& k) {
+		if (k.IsEmpty ())
+			return;
+		if (!map.ContainsKey (k)) {
+			GS::Array<Int32> arr;
+			arr.Push (libInd);
+			map.Add (k, arr);
+		} else if (!map[k].Contains (libInd)) {
+			map[k].Push (libInd);
+		}
+	};
+
+	addKey (key);
+	const UIndex dotPos = key.FindLast ('.');
+	if (dotPos != MaxUIndex && dotPos > 0)
+		addKey (key.GetPrefix (dotPos));
+}
+
 static GSErrCode	CollectEmbeddedLibParts (GS::Array<EmbeddedLibPartInfo>* embeddedParts,
 											 UIndex* totalParts,
-											 bool* hasEmbedded)
+											 bool* hasEmbedded,
+											 LibPartDepIndex* depIndex = nullptr)
 {
 	*totalParts = 0;
 	*hasEmbedded = false;
@@ -356,6 +770,14 @@ static GSErrCode	CollectEmbeddedLibParts (GS::Array<EmbeddedLibPartInfo>* embedd
 	if (err != NoError)
 		return err;
 
+	if (depIndex != nullptr) {
+		depIndex->libCount = libCount;
+		depIndex->typeByIdx.SetSize ((UIndex) libCount + 1);
+		depIndex->parentUnIdByIdx.SetSize ((UIndex) libCount + 1);
+		for (Int32 k = 0; k <= libCount; k++)
+			depIndex->typeByIdx[(UIndex) k] = API_ZombieLibID;
+	}
+
 	for (Int32 i = 1; i <= libCount; i++) {
 		API_LibPart libPart;
 		BNZeroMemory (&libPart, sizeof (API_LibPart));
@@ -364,19 +786,156 @@ static GSErrCode	CollectEmbeddedLibParts (GS::Array<EmbeddedLibPartInfo>* embedd
 			continue;
 
 		(*totalParts)++;
+		if (depIndex != nullptr) {
+			depIndex->typeByIdx[(UIndex) i] = libPart.typeID;
+			GS::UniString ownId = GS::UniString (libPart.ownUnID).ToLowerCase ();
+			GS::UniString parentId = GS::UniString (libPart.parentUnID).ToLowerCase ();
+			depIndex->parentUnIdByIdx[(UIndex) i] = parentId;
+			if (!IsNullUnIdStr (ownId) && !depIndex->unIdToIdx.ContainsKey (ownId))
+				depIndex->unIdToIdx.Add (ownId, i);
+			AddNameKeyIndex (depIndex->nameToIndices, GS::UniString (libPart.docu_UName), i);
+			AddNameKeyIndex (depIndex->nameToIndices, GS::UniString (libPart.file_UName), i);
+		}
 		if (libPart.location != nullptr && embeddedLocation.IsAncestorOf (*libPart.location)) {
 			EmbeddedLibPartInfo info;
 			info.index = i;
+			info.typeID = libPart.typeID;
 			info.name = GS::UniString (libPart.docu_UName);
 			if (info.name.IsEmpty ())
 				info.name = GS::UniString (libPart.file_UName);
 			info.location = *libPart.location;
+			info.relPath = GetEmbeddedRelPath (embeddedLocation, info.location);
 			embeddedParts->Push (info);
 		}
 		if (libPart.location != nullptr)
 			delete libPart.location;
 	}
 	return NoError;
+}
+
+static bool	CanLibPartHaveGdlSections (API_LibTypeID typeID)
+{
+	switch (typeID) {
+		case APILib_WindowID:
+		case APILib_DoorID:
+		case APILib_ObjectID:
+		case APILib_LampID:
+		case APILib_RoomID:
+		case APILib_LabelID:
+		case APILib_MacroID:
+		case APILib_PropertyID:
+		case APILib_SkylightID:
+		case APILib_OpeningSymbolID:
+			return true;
+		default:
+			return false;
+	}
+}
+
+static void	ScanGdlScriptForLibRefs (const GS::UniString& script,
+									 const GS::HashTable<GS::UniString, GS::Array<Int32>>& nameToIndices,
+									 const std::function<void (Int32)>& onRef)
+{
+	bool inComment = false;
+	GS::uchar_t quoteChar = 0;
+	GS::UniString token;
+
+	auto resolveToken = [&] () {
+		const GS::UniString key = NormalizeLibNameKey (token);
+		if (!key.IsEmpty ()) {
+			if (nameToIndices.ContainsKey (key)) {
+				for (Int32 idx : nameToIndices[key])
+					onRef (idx);
+			}
+			const UIndex dotPos = key.FindLast ('.');
+			if (dotPos != MaxUIndex && dotPos > 0) {
+				const GS::UniString stem = key.GetPrefix (dotPos);
+				if (nameToIndices.ContainsKey (stem)) {
+					for (Int32 idx : nameToIndices[stem])
+						onRef (idx);
+				}
+			}
+		}
+		token.Clear ();
+	};
+
+	const USize len = script.GetLength ();
+	for (USize i = 0; i < len; i++) {
+		const GS::uchar_t ch = script[i];
+		if (ch == '\r' || ch == '\n') {
+			inComment = false;
+			if (quoteChar != 0) {
+				quoteChar = 0;
+				token.Clear ();
+			}
+			continue;
+		}
+		if (inComment)
+			continue;
+
+		if (quoteChar != 0) {
+			if (ch == quoteChar) {
+				quoteChar = 0;
+				resolveToken ();
+			} else {
+				token.Append (ch);
+			}
+		} else {
+			if (ch == '!') {
+				inComment = true;
+			} else if (ch == '"' || ch == '\'') {
+				quoteChar = ch;
+				token.Clear ();
+			}
+		}
+	}
+}
+
+static void	ExpandUsedLibIndsWithDependencies (const LibPartDepIndex& depIndex,
+											   GS::HashSet<Int32>& usedLibInds)
+{
+	GS::Array<Int32> queue;
+	for (const Int32& idx : usedLibInds)
+		queue.Push (idx);
+
+	auto enqueue = [&] (Int32 idx) {
+		if (idx > 0 && idx <= depIndex.libCount && !usedLibInds.Contains (idx)) {
+			usedLibInds.Add (idx);
+			queue.Push (idx);
+		}
+	};
+
+	static const GSType kScriptSections[] = {
+		API_Sect1DScript,
+		API_Sect2DScript,
+		API_Sect3DScript,
+		API_SectPRScript,
+		API_SectUIScript,
+		API_SectVLScript,
+		API_SectFWMScript,
+		API_SectBWMScript
+	};
+
+	for (UIndex q = 0; q < queue.GetSize (); q++) {
+		const Int32 cur = queue[q];
+		if (cur <= 0 || cur > depIndex.libCount)
+			continue;
+
+		const GS::UniString& parentId = depIndex.parentUnIdByIdx[(UIndex) cur];
+		if (!IsNullUnIdStr (parentId) && depIndex.unIdToIdx.ContainsKey (parentId))
+			enqueue (depIndex.unIdToIdx[parentId]);
+
+		if (!CanLibPartHaveGdlSections (depIndex.typeByIdx[(UIndex) cur]))
+			continue;
+
+		for (const GSType sectType : kScriptSections) {
+			API_LibPartSection section = {};
+			section.sectType = sectType;
+			GS::UniString script;
+			if (PC_LibPart_GetSection (cur, &section, nullptr, &script) == NoError && !script.IsEmpty ())
+				ScanGdlScriptForLibRefs (script, depIndex.nameToIndices, enqueue);
+		}
+	}
 }
 
 // Recursively delete folders that became empty inside the embedded library.
@@ -418,37 +977,28 @@ static UInt32	DeleteEmptyLibFoldersRecursive (const IO::Location& folderLoc)
 
 static GSErrCode	ScanUnusedEmbeddedLibParts (UIndex* totalParts,
 											  UIndex* totalEmbedded,
-											  GS::Array<GS::UniString>* unusedNames,
-											  GS::Array<IO::Location>* unusedLocations,
+											  GS::Array<EmbeddedLibPartInfo>* unusedParts,
 											  bool* hasEmbedded)
 {
 	*totalEmbedded = 0;
-	unusedNames->Clear ();
-	unusedLocations->Clear ();
+	unusedParts->Clear ();
 
-	GS::Array<Int32> usedLibInds;
-	CollectUsedLibInds (API_ObjectID,	[] (const API_Element& e) { return e.object.libInd; },					&usedLibInds);
-	CollectUsedLibInds (API_LampID,		[] (const API_Element& e) { return e.lamp.libInd; },					&usedLibInds);
-	CollectUsedLibInds (API_DoorID,		[] (const API_Element& e) { return e.door.openingBase.libInd; },		&usedLibInds);
-	CollectUsedLibInds (API_WindowID,	[] (const API_Element& e) { return e.window.openingBase.libInd; },		&usedLibInds);
-	CollectUsedLibInds (API_SkylightID,	[] (const API_Element& e) { return e.skylight.openingBase.libInd; },	&usedLibInds);
-	CollectUsedLibInds (API_ZoneID,		[] (const API_Element& e) { return e.zone.libInd; },					&usedLibInds);
-	CollectUsedLibInds (API_LabelID,	[] (const API_Element& e) {
-							return (e.label.labelClass == APILblClass_Symbol) ? e.label.u.symbol.libInd : 0; },
-						&usedLibInds);
-	CollectUsedLibInds (API_DrawingID,	[] (const API_Element& e) { return e.drawing.title.libInd; },			&usedLibInds);
+	GS::HashSet<Int32> usedLibInds;
+	CollectUsedLibIndsAcrossAllDatabases (usedLibInds);
 
 	GS::Array<EmbeddedLibPartInfo> embeddedParts;
-	GSErrCode err = CollectEmbeddedLibParts (&embeddedParts, totalParts, hasEmbedded);
+	LibPartDepIndex depIndex;
+	GSErrCode err = CollectEmbeddedLibParts (&embeddedParts, totalParts, hasEmbedded, &depIndex);
 	if (err != NoError)
 		return err;
 
+	if (*hasEmbedded)
+		ExpandUsedLibIndsWithDependencies (depIndex, usedLibInds);
+
 	for (const EmbeddedLibPartInfo& info : embeddedParts) {
 		(*totalEmbedded)++;
-		if (!usedLibInds.Contains (info.index)) {
-			unusedNames->Push (info.name);
-			unusedLocations->Push (info.location);
-		}
+		if (!usedLibInds.Contains (info.index))
+			unusedParts->Push (info);
 	}
 	return NoError;
 }
@@ -457,10 +1007,9 @@ GSErrCode Do_ScanDeleteEmbeddedLibrary (void)
 {
 	UIndex totalParts = 0;
 	UIndex totalEmbedded = 0;
-	GS::Array<GS::UniString> unusedNames;
-	GS::Array<IO::Location> unusedLocations;
+	GS::Array<EmbeddedLibPartInfo> unusedParts;
 	bool hasEmbedded = false;
-	GSErrCode err = ScanUnusedEmbeddedLibParts (&totalParts, &totalEmbedded, &unusedNames, &unusedLocations, &hasEmbedded);
+	GSErrCode err = ScanUnusedEmbeddedLibParts (&totalParts, &totalEmbedded, &unusedParts, &hasEmbedded);
 	if (err != NoError)
 		return err;
 
@@ -478,9 +1027,9 @@ GSErrCode Do_ScanDeleteEmbeddedLibrary (void)
 	AppendNumber (report, totalEmbedded);
 	report.Append ("\n");
 	report.Append (GetResString (STR_RES_REPORT, RS_LIB_UNUSED));
-	AppendNumber (report, unusedNames.GetSize ());
+	AppendNumber (report, unusedParts.GetSize ());
 
-	if (unusedNames.IsEmpty ()) {
+	if (unusedParts.IsEmpty ()) {
 		report.Append ("\n");
 		report.Append (GetResString (STR_RES_REPORT, RS_LIB_NONE));
 		report.Append ("\n\n");
@@ -489,26 +1038,37 @@ GSErrCode Do_ScanDeleteEmbeddedLibrary (void)
 		return NoError;
 	}
 
-	const UInt32 maxNamesToList = 40;
-	report.Append ("\n\n");
-	report.Append (GetResString (STR_RES_REPORT, RS_LIB_LIST_HEADER));
-	UInt32 listed = 0;
-	for (const GS::UniString& name : unusedNames) {
-		if (listed >= maxNamesToList) {
-			report.Append ("\n...");
-			break;
-		}
-		report.Append ("\n- ");
-		report.Append (name);
-		listed++;
+	GS::Array<GS::UniString> previewLines;
+	GS::UniString clip;
+	AppendTsvRow (clip, {
+		GetResString (STR_RES_REPORT, RS_TBL_NUM),
+		GetResString (STR_RES_REPORT, RS_TBL_LIB_NAME),
+		GetResString (STR_RES_REPORT, RS_TBL_TYPE),
+		GetResString (STR_RES_REPORT, RS_TBL_LIB_PATH)
+	});
+	for (UIndex i = 0; i < unusedParts.GetSize (); i++) {
+		const EmbeddedLibPartInfo& part = unusedParts[i];
+		if (previewLines.GetSize () < kMaxScanReportItems)
+			previewLines.Push (part.name);
+		AppendTsvRow (clip, {
+			GS::UniString::Printf ("%lu", (unsigned long) (i + 1)),
+			part.name,
+			GetLibTypeName (part.typeID),
+			part.relPath
+		});
 	}
+	CopyTextToClipboard (clip);
+
+	AppendCompactPreviewList (report, GetResString (STR_RES_REPORT, RS_LIB_LIST_HEADER), previewLines, unusedParts.GetSize ());
 	report.Append ("\n\n");
 	report.Append (GetResString (STR_RES_REPORT, RS_LIB_WARNING));
+	report.Append ("\n");
+	report.Append (GetResString (STR_RES_REPORT, RS_SCAN_CLIPBOARD_NOTE));
 	ShowInfoAlert (FormatSafe (title + "\n" + report));
 
 	// Confirm delete
 	GS::UniString confirmText = GetResString (STR_RES_REPORT, RS_LIBDEL_COUNT);
-	AppendNumber (confirmText, unusedNames.GetSize ());
+	AppendNumber (confirmText, unusedParts.GetSize ());
 	confirmText.Append ("\n\n");
 	confirmText.Append (GetResString (STR_RES_REPORT, RS_LIBDEL_WARNING));
 
@@ -527,8 +1087,8 @@ GSErrCode Do_ScanDeleteEmbeddedLibrary (void)
 	bool silentMode = true;
 
 	GS::Array<IO::Location> locations;
-	for (const IO::Location& loc : unusedLocations) {
-		locations.Push (loc);
+	for (const EmbeddedLibPartInfo& part : unusedParts) {
+		locations.Push (part.location);
 	}
 
 	err = PC_DeleteEmbeddedLibItems (&locations, keepGSM, silentMode);
@@ -536,13 +1096,12 @@ GSErrCode Do_ScanDeleteEmbeddedLibrary (void)
 	// Verification scan
 	UIndex totalPartsAfter = 0;
 	UIndex totalEmbeddedAfter = 0;
-	GS::Array<GS::UniString> unusedNamesAfter;
-	GS::Array<IO::Location> unusedLocationsAfter;
+	GS::Array<EmbeddedLibPartInfo> unusedPartsAfter;
 	bool hasEmbeddedAfter = false;
-	ScanUnusedEmbeddedLibParts (&totalPartsAfter, &totalEmbeddedAfter, &unusedNamesAfter, &unusedLocationsAfter, &hasEmbeddedAfter);
+	ScanUnusedEmbeddedLibParts (&totalPartsAfter, &totalEmbeddedAfter, &unusedPartsAfter, &hasEmbeddedAfter);
 
-	UInt32 requestedCount = unusedNames.GetSize ();
-	UInt32 remainingCount = unusedNamesAfter.GetSize ();
+	UInt32 requestedCount = unusedParts.GetSize ();
+	UInt32 remainingCount = unusedPartsAfter.GetSize ();
 	UInt32 deleted = (requestedCount > remainingCount) ? (requestedCount - remainingCount) : 0;
 	UInt32 failed = requestedCount - deleted;
 
@@ -589,7 +1148,7 @@ GSErrCode Do_ScanDeleteEmbeddedLibrary (void)
 GSErrCode Do_ScanDeleteUnusedViews (void)
 {
 	UIndex totalViews = 0;
-	GS::Array<API_NavigatorItem> unusedViews;
+	GS::Array<UnusedViewInfo> unusedViews;
 	GSErrCode err = ScanUnusedViews (&totalViews, &unusedViews);
 	if (err != NoError)
 		return err;
@@ -609,19 +1168,34 @@ GSErrCode Do_ScanDeleteUnusedViews (void)
 		return NoError;
 	}
 
-	const UInt32 maxNamesToList = 40;
-	report.Append ("\n\n");
-	report.Append (GetResString (STR_RES_REPORT, RS_LIST_HEADER));
-	UInt32 listed = 0;
-	for (const API_NavigatorItem& view : unusedViews) {
-		if (listed >= maxNamesToList) {
-			report.Append ("\n...");
-			break;
-		}
-		report.Append ("\n- ");
-		report.Append (GS::UniString (view.uName));
-		listed++;
+	GS::Array<GS::UniString> previewLines;
+	GS::UniString clip;
+	AppendTsvRow (clip, {
+		GetResString (STR_RES_REPORT, RS_TBL_NUM),
+		GetResString (STR_RES_REPORT, RS_TBL_VIEW_ID),
+		GetResString (STR_RES_REPORT, RS_TBL_VIEW_NAME),
+		GetResString (STR_RES_REPORT, RS_TBL_TYPE),
+		GetResString (STR_RES_REPORT, RS_TBL_FOLDER)
+	});
+	for (UIndex i = 0; i < unusedViews.GetSize (); i++) {
+		const UnusedViewInfo& view = unusedViews[i];
+		GS::UniString viewName (view.item.uName);
+		GS::UniString viewId (view.item.uiId, CC_UTF8);
+		if (previewLines.GetSize () < kMaxScanReportItems)
+			previewLines.Push (viewName);
+		AppendTsvRow (clip, {
+			GS::UniString::Printf ("%lu", (unsigned long) (i + 1)),
+			viewId,
+			viewName,
+			GetViewTypeName (view.item.itemType),
+			view.folder
+		});
 	}
+	CopyTextToClipboard (clip);
+
+	AppendCompactPreviewList (report, GetResString (STR_RES_REPORT, RS_LIST_HEADER), previewLines, unusedViews.GetSize ());
+	report.Append ("\n\n");
+	report.Append (GetResString (STR_RES_REPORT, RS_SCAN_CLIPBOARD_NOTE));
 	ShowInfoAlert (FormatSafe (title + "\n" + report));
 
 	// Confirm delete
@@ -644,8 +1218,8 @@ GSErrCode Do_ScanDeleteUnusedViews (void)
 	UInt32 deleted = 0;
 	UInt32 failed = 0;
 	bool silentMode = true;
-	for (const API_NavigatorItem& view : unusedViews) {
-		API_Guid viewGuid = view.guid;
+	for (const UnusedViewInfo& view : unusedViews) {
+		API_Guid viewGuid = view.item.guid;
 		GSErrCode delErr = PC_Navigator_DeleteView (&viewGuid, &silentMode);
 		if (delErr == NoError)
 			deleted++;
@@ -1554,23 +2128,96 @@ GSErrCode Do_CreateSlabsFromHatches (void)
 // Dimension chain through wall openings (static chain, wall start -> jambs -> end)
 // -----------------------------------------------------------------------------
 
-static GSErrCode CreateDimChainForWall (const API_Element& wallElem, const GS::Array<std::pair<double, double>>& openings)
-{
-	API_Coord B = wallElem.wall.begC;
-	API_Coord E = wallElem.wall.endC;
-	double dx = E.x - B.x;
-	double dy = E.y - B.y;
-	double L = sqrt (dx * dx + dy * dy);
-	if (L < 1e-9)
-		return APIERR_GENERAL;
-	dx /= L; dy /= L;
-	double nx = -dy, ny = dx; // wall normal
+struct DimOpenInfo {
+	API_Guid guid;
+	API_ElemTypeID elemType; // API_WindowID or API_DoorID
+	double loc;              // center along wall
+	double w;                // clear width
+};
 
-	// Witness points along wall axis: 0, edges..., L
+struct CurrentStoryContext {
+	bool	hasContext = false;
+	short	actStory = 0;
+	bool	hasStoryRange = false;
+	double	storyBottom = 0.0;
+	double	storyTop = 0.0;
+};
+
+static CurrentStoryContext GetCurrentStoryContext (void)
+{
+	CurrentStoryContext ctx;
+	API_StoryInfo storyInfo = {};
+	if (PC_GetStorySettings (&storyInfo) != NoError)
+		return ctx;
+
+	ctx.hasContext = true;
+	ctx.actStory = storyInfo.actStory;
+
+	if (storyInfo.data != nullptr) {
+		const USize storyCount = static_cast<USize> (BMGetHandleSize (reinterpret_cast<GSConstHandle> (storyInfo.data)) / sizeof (API_StoryType));
+		for (USize i = 0; i < storyCount; i++) {
+			if ((*storyInfo.data)[i].index == storyInfo.actStory) {
+				if (i + 1 < storyCount && (*storyInfo.data)[i + 1].level > (*storyInfo.data)[i].level + 1e-6) {
+					ctx.hasStoryRange = true;
+					ctx.storyBottom = (*storyInfo.data)[i].level;
+					ctx.storyTop = (*storyInfo.data)[i + 1].level;
+				}
+				break;
+			}
+		}
+		BMKillHandle (reinterpret_cast<GSHandle*> (&storyInfo.data));
+	}
+
+	return ctx;
+}
+
+static bool IsOpeningOnCurrentStory (const API_Element& op, const CurrentStoryContext& ctx)
+{
+	if (!ctx.hasContext)
+		return true;
+	if (!ctx.hasStoryRange)
+		return op.header.floorInd == ctx.actStory;
+
+	API_Box3D box = {};
+	if (PC_CalcBounds (&op.header, &box) != NoError)
+		return op.header.floorInd == ctx.actStory;
+
+	const double spanZ = box.zMax - box.zMin;
+	if (spanZ <= 1e-4)
+		return op.header.floorInd == ctx.actStory;
+
+	const double low = (box.zMin > ctx.storyBottom) ? box.zMin : ctx.storyBottom;
+	const double high = (box.zMax < ctx.storyTop) ? box.zMax : ctx.storyTop;
+	const double overlap = high - low;
+
+	if (op.header.floorInd == ctx.actStory) {
+		const double halfSpan = spanZ * 0.5;
+		const double minOverlap = (halfSpan < 0.10) ? halfSpan : 0.10;
+		return overlap > minOverlap;
+	}
+
+	// Cross-story openings or openings anchored to wall bottom while shifted to another story
+	return (overlap >= spanZ * 0.5 - 1e-6) || (overlap > 0.40);
+}
+
+static bool BuildWallDimWitnessPoints (const API_Element& wallElem, const GS::Array<std::pair<double, double>>& intervals,
+									   API_Coord& outBeg, double& outDx, double& outDy, GS::Array<double>& outPts)
+{
+	outBeg = wallElem.wall.begC;
+	const API_Coord E = wallElem.wall.endC;
+	const double dx = E.x - outBeg.x;
+	const double dy = E.y - outBeg.y;
+	const double L = sqrt (dx * dx + dy * dy);
+	if (L < 1e-9)
+		return false;
+	outDx = dx / L;
+	outDy = dy / L;
+
 	GS::Array<double> dists;
 	dists.Push (0.0);
-	for (const auto& op : openings) {
-		double l = op.first, r = op.second;
+	for (const auto& iv : intervals) {
+		double l = iv.first;
+		double r = iv.second;
 		if (l < 0.0) l = 0.0;
 		if (r > L) r = L;
 		if (r - l < 1e-6)
@@ -1579,7 +2226,7 @@ static GSErrCode CreateDimChainForWall (const API_Element& wallElem, const GS::A
 		dists.Push (r);
 	}
 	dists.Push (L);
-	// Sort + merge near-duplicates
+
 	for (UInt32 i = 0; i < dists.GetSize (); i++) {
 		for (UInt32 j = i + 1; j < dists.GetSize (); j++) {
 			if (dists[j] < dists[i]) {
@@ -1587,45 +2234,69 @@ static GSErrCode CreateDimChainForWall (const API_Element& wallElem, const GS::A
 			}
 		}
 	}
-	GS::Array<double> pts;
+	outPts.Clear ();
 	for (UInt32 i = 0; i < dists.GetSize (); i++) {
-		if (i == 0 || fabs (dists[i] - pts[pts.GetSize () - 1]) > 1e-4)
-			pts.Push (dists[i]);
+		if (i == 0 || fabs (dists[i] - outPts[outPts.GetSize () - 1]) > 1e-4)
+			outPts.Push (dists[i]);
 	}
-	if (pts.GetSize () < 2)
+	return outPts.GetSize () >= 2;
+}
+
+static GSErrCode InitWallDimChainElement (const API_Element& wallElem, short targetFloorInd,
+										   const API_Coord& refC, double dx, double dy,
+										   Int32 nDimElem, bool isStatic,
+										   API_Element& element, API_ElementMemo& memo)
+{
+	element = {};
+	memo = {};
+	element.header.type = API_DimensionID;
+	element.header.floorInd = targetFloorInd;
+	element.header.layer = wallElem.header.layer;
+	GSErrCode err = ACAPI_Element_GetDefaults (&element, &memo);
+	if (err != NoError)
+		return err;
+
+	element.header.floorInd = targetFloorInd;
+	element.dimension.dimAppear = APIApp_Normal;
+	element.dimension.textPos = APIPos_Above;
+	element.dimension.textWay = APIDir_Parallel;
+	element.dimension.defStaticDim = isStatic;
+	element.dimension.usedIn3D = false;
+	element.dimension.horizontalText = false;
+	element.dimension.refC = refC;
+	element.dimension.direction.x = dx;
+	element.dimension.direction.y = dy;
+	element.dimension.nDimElem = nDimElem;
+
+	memo.dimElems = reinterpret_cast<API_DimElem**> (BMAllocateHandle (nDimElem * sizeof (API_DimElem), ALLOCATE_CLEAR, 0));
+	if (memo.dimElems == nullptr) {
+		ACAPI_DisposeElemMemoHdls (&memo);
+		return APIERR_MEMFULL;
+	}
+	return NoError;
+}
+
+static GSErrCode CreateDimChainForWall (const API_Element& wallElem, const GS::Array<std::pair<double, double>>& openings, short targetFloorInd)
+{
+	API_Coord B = {};
+	double dx = 0.0, dy = 0.0;
+	GS::Array<double> pts;
+	if (!BuildWallDimWitnessPoints (wallElem, openings, B, dx, dy, pts))
 		return APIERR_GENERAL;
 
 	// Dimension line: offset 1.0 m along normal
 	const double offset = 1.0;
+	const double nx = -dy, ny = dx;
 	API_Coord refC;
 	refC.x = B.x + nx * offset;
 	refC.y = B.y + ny * offset;
 
 	API_Element element = {};
 	API_ElementMemo memo = {};
-	element.header.type = API_DimensionID;
-	element.header.floorInd = wallElem.header.floorInd;
-	element.header.layer = wallElem.header.layer;
-	GSErrCode err = ACAPI_Element_GetDefaults (&element, &memo);
+	GSErrCode err = InitWallDimChainElement (wallElem, targetFloorInd, refC, dx, dy,
+											  (Int32) pts.GetSize (), true, element, memo);
 	if (err != NoError)
 		return err;
-
-	element.dimension.dimAppear = APIApp_Normal; // chain
-	element.dimension.textPos = APIPos_Above;
-	element.dimension.textWay = APIDir_Parallel;
-	element.dimension.defStaticDim = true;
-	element.dimension.usedIn3D = false;
-	element.dimension.horizontalText = false;
-	element.dimension.refC = refC;
-	element.dimension.direction.x = dx;
-	element.dimension.direction.y = dy;
-	element.dimension.nDimElem = (Int32) pts.GetSize ();
-
-	memo.dimElems = reinterpret_cast<API_DimElem**> (BMAllocateHandle (element.dimension.nDimElem * sizeof (API_DimElem), ALLOCATE_CLEAR, 0));
-	if (memo.dimElems == nullptr) {
-		ACAPI_DisposeElemMemoHdls (&memo);
-		return APIERR_MEMFULL;
-	}
 
 	for (Int32 i = 0; i < element.dimension.nDimElem; i++) {
 		double d = pts[(UInt32) i];
@@ -1652,13 +2323,6 @@ static GSErrCode CreateDimChainForWall (const API_Element& wallElem, const GS::A
 // wall ends stay static. Falls back to static chain on any failure.
 // -----------------------------------------------------------------------------
 
-struct DimOpenInfo {
-	API_Guid guid;
-	API_ElemTypeID elemType; // API_WindowID or API_DoorID
-	double loc;              // center along wall
-	double w;                // clear width
-};
-
 static bool FindHoleHotspot (const API_Guid& openGuid, API_ElemTypeID elemType, double jambDist,
 							  const API_Coord& wallBeg, double ux, double uy, Int32& outInIndex, API_Coord& outCoord)
 {
@@ -1682,76 +2346,30 @@ static bool FindHoleHotspot (const API_Guid& openGuid, API_ElemTypeID elemType, 
 	return false;
 }
 
-static GSErrCode CreateAssocDimChainForWall (const API_Element& wallElem, const GS::Array<DimOpenInfo>& openings)
+static GSErrCode CreateAssocDimChainForWall (const API_Element& wallElem, const GS::Array<DimOpenInfo>& openings, short targetFloorInd)
 {
-	API_Coord B = wallElem.wall.begC;
-	API_Coord E = wallElem.wall.endC;
-	double dx = E.x - B.x;
-	double dy = E.y - B.y;
-	double L = sqrt (dx * dx + dy * dy);
-	if (L < 1e-9)
-		return APIERR_GENERAL;
-	dx /= L; dy /= L;
-	double nx = -dy, ny = dx;
+	GS::Array<std::pair<double, double>> intervals;
+	for (const auto& op : openings)
+		intervals.Push (std::make_pair (op.loc - op.w / 2.0, op.loc + op.w / 2.0));
 
-	// Sorted witness distances (same as static)
-	GS::Array<double> dists;
-	dists.Push (0.0);
-	for (const auto& op : openings) {
-		double l = op.loc - op.w / 2.0, r = op.loc + op.w / 2.0;
-		if (l < 0.0) l = 0.0;
-		if (r > L) r = L;
-		if (r - l < 1e-6)
-			continue;
-		dists.Push (l);
-		dists.Push (r);
-	}
-	dists.Push (L);
-	for (UInt32 i = 0; i < dists.GetSize (); i++) {
-		for (UInt32 j = i + 1; j < dists.GetSize (); j++) {
-			if (dists[j] < dists[i]) {
-				double t = dists[i]; dists[i] = dists[j]; dists[j] = t;
-			}
-		}
-	}
+	API_Coord B = {};
+	double dx = 0.0, dy = 0.0;
 	GS::Array<double> pts;
-	for (UInt32 i = 0; i < dists.GetSize (); i++) {
-		if (i == 0 || fabs (dists[i] - pts[pts.GetSize () - 1]) > 1e-4)
-			pts.Push (dists[i]);
-	}
-	if (pts.GetSize () < 2)
+	if (!BuildWallDimWitnessPoints (wallElem, intervals, B, dx, dy, pts))
 		return APIERR_GENERAL;
 
 	const double offset = 1.0;
+	const double nx = -dy, ny = dx;
 	API_Coord refC;
 	refC.x = B.x + nx * offset;
 	refC.y = B.y + ny * offset;
 
 	API_Element element = {};
 	API_ElementMemo memo = {};
-	element.header.type = API_DimensionID;
-	element.header.floorInd = wallElem.header.floorInd;
-	element.header.layer = wallElem.header.layer;
-	GSErrCode err = ACAPI_Element_GetDefaults (&element, &memo);
+	GSErrCode err = InitWallDimChainElement (wallElem, targetFloorInd, refC, dx, dy,
+											  (Int32) pts.GetSize (), false, element, memo);
 	if (err != NoError)
 		return err;
-
-	element.dimension.dimAppear = APIApp_Normal;
-	element.dimension.textPos = APIPos_Above;
-	element.dimension.textWay = APIDir_Parallel;
-	element.dimension.defStaticDim = false; // associative
-	element.dimension.usedIn3D = false;
-	element.dimension.horizontalText = false;
-	element.dimension.refC = refC;
-	element.dimension.direction.x = dx;
-	element.dimension.direction.y = dy;
-	element.dimension.nDimElem = (Int32) pts.GetSize ();
-
-	memo.dimElems = reinterpret_cast<API_DimElem**> (BMAllocateHandle (element.dimension.nDimElem * sizeof (API_DimElem), ALLOCATE_CLEAR, 0));
-	if (memo.dimElems == nullptr) {
-		ACAPI_DisposeElemMemoHdls (&memo);
-		return APIERR_MEMFULL;
-	}
 
 	for (Int32 i = 0; i < element.dimension.nDimElem; i++) {
 		double d = pts[(UInt32) i];
@@ -1770,8 +2388,10 @@ static GSErrCode CreateAssocDimChainForWall (const API_Element& wallElem, const 
 					continue;
 				Int32 holeIdx = 0;
 				API_Coord hc;
-				if (!FindHoleHotspot (op.guid, op.elemType, d, B, dx, dy, holeIdx, hc))
+				if (!FindHoleHotspot (op.guid, op.elemType, d, B, dx, dy, holeIdx, hc)) {
+					ACAPI_DisposeElemMemoHdls (&memo);
 					return APIERR_GENERAL; // hotspot not found -> whole wall falls back to static
+				}
 				de.base.base.type = API_ElemType (op.elemType);
 				de.base.base.guid = op.guid;
 				de.base.base.line = false;
@@ -1839,6 +2459,8 @@ GSErrCode Do_DimChainWallOpenings (void)
 		return NoError;
 	}
 
+	const CurrentStoryContext storyCtx = GetCurrentStoryContext ();
+
 	UInt32 createdCount = 0;
 	UInt32 skippedCount = 0;
 	UInt32 staticFallbackCount = 0;
@@ -1863,8 +2485,9 @@ GSErrCode Do_DimChainWallOpenings (void)
 				skippedCount++;
 				continue;
 			}
+			const short targetFloorInd = storyCtx.hasContext ? storyCtx.actStory : wall.header.floorInd;
 
-		// Gather openings: windows + doors (+ generic openings by owner)
+		// Gather openings on the current story: windows + doors (+ generic openings by owner)
 		GS::Array<DimOpenInfo> openInfos;
 		GS::Array<std::pair<double, double>> openings; // for static fallback
 		GS::Array<API_Guid> connGuids;
@@ -1878,6 +2501,8 @@ GSErrCode Do_DimChainWallOpenings (void)
 			API_Element op = {};
 			op.header.guid = og;
 			if (ACAPI_Element_Get (&op) != NoError)
+				continue;
+			if (!IsOpeningOnCurrentStory (op, storyCtx))
 				continue;
 			double loc = -1.0, w = 0.0;
 			API_ElemTypeID ot = API_ZombieElemID;
@@ -1901,6 +2526,8 @@ GSErrCode Do_DimChainWallOpenings (void)
 					continue;
 				if (op.header.type != API_OpeningID)
 					continue;
+				if (!IsOpeningOnCurrentStory (op, storyCtx))
+					continue;
 				double w = op.opening.extrusionGeometryData.parameters.width;
 				if (w < 1e-6) continue;
 				API_Coord3D bp = op.opening.extrusionGeometryData.frame.basePoint;
@@ -1916,9 +2543,9 @@ GSErrCode Do_DimChainWallOpenings (void)
 		}
 
 		// Try associative first (jambs stick to openings), fallback to static
-		if (!openInfos.IsEmpty () && CreateAssocDimChainForWall (wall, openInfos) == NoError) {
+		if (!openInfos.IsEmpty () && CreateAssocDimChainForWall (wall, openInfos, targetFloorInd) == NoError) {
 			createdCount++;
-		} else if (CreateDimChainForWall (wall, openings) == NoError) {
+		} else if (CreateDimChainForWall (wall, openings, targetFloorInd) == NoError) {
 			createdCount++;
 			if (!openInfos.IsEmpty ())
 				staticFallbackCount++;
@@ -2800,24 +3427,38 @@ GSErrCode Do_ScanUnusedLayers (void)
 		return NoError;
 	}
 
-	report.Append ("\n\n");
-	report.Append (GetResString (STR_RES_REPORT, RS_LAYER_LIST));
-	const UInt32 maxToList = 40;
-	UInt32 listed = 0;
-	for (const auto& layer : unusedLayers) {
-		if (listed >= maxToList) {
-			report.Append ("\n...");
-			break;
+	GS::Array<GS::UniString> previewLines;
+	GS::UniString clip;
+	const GS::UniString yesStr = GetResString (STR_RES_REPORT, RS_TBL_YES);
+	const GS::UniString noStr  = GetResString (STR_RES_REPORT, RS_TBL_NO);
+	AppendTsvRow (clip, {
+		GetResString (STR_RES_REPORT, RS_TBL_NUM),
+		GetResString (STR_RES_REPORT, RS_TBL_LAYER_NAME),
+		GetResString (STR_RES_REPORT, RS_TBL_HIDDEN),
+		GetResString (STR_RES_REPORT, RS_TBL_LOCKED)
+	});
+	for (UIndex i = 0; i < unusedLayers.GetSize (); i++) {
+		const LayerInfo& layer = unusedLayers[i];
+		if (previewLines.GetSize () < kMaxScanReportItems) {
+			GS::UniString line = layer.name;
+			if (layer.hidden)
+				line.Append (GetResString (STR_RES_REPORT, RS_LAYER_HIDDEN));
+			if (layer.locked)
+				line.Append (GetResString (STR_RES_REPORT, RS_LAYER_LOCKED));
+			previewLines.Push (line);
 		}
-		report.Append ("\n- ");
-		report.Append (layer.name);
-		if (layer.hidden)
-			report.Append (GetResString (STR_RES_REPORT, RS_LAYER_HIDDEN));
-		if (layer.locked)
-			report.Append (GetResString (STR_RES_REPORT, RS_LAYER_LOCKED));
-		listed++;
+		AppendTsvRow (clip, {
+			GS::UniString::Printf ("%lu", (unsigned long) (i + 1)),
+			layer.name,
+			layer.hidden ? yesStr : noStr,
+			layer.locked ? yesStr : noStr
+		});
 	}
+	CopyTextToClipboard (clip);
 
+	AppendCompactPreviewList (report, GetResString (STR_RES_REPORT, RS_LAYER_LIST), previewLines, unusedLayers.GetSize ());
+	report.Append ("\n\n");
+	report.Append (GetResString (STR_RES_REPORT, RS_SCAN_CLIPBOARD_NOTE));
 	ShowInfoAlert (FormatSafe (title + "\n" + report));
 
 	// 5. Dialog: rename or just report?
@@ -2891,6 +3532,9 @@ GSErrCode Do_ScanUnusedMasterLayouts (void)
 	struct MasterLayoutInfo {
 		API_DatabaseUnId dbId;
 		GS::UniString name;
+		double sizeX;
+		double sizeY;
+		bool hasSize;
 	};
 
 	GS::Array<MasterLayoutInfo> allMasters;
@@ -2902,6 +3546,20 @@ GSErrCode Do_ScanUnusedMasterLayouts (void)
 			MasterLayoutInfo info;
 			info.dbId = mId;
 			info.name = GS::UniString (dbInfo.name);
+			info.sizeX = 0.0;
+			info.sizeY = 0.0;
+			info.hasSize = false;
+			API_LayoutInfo layoutInfo = {};
+			API_DatabaseUnId dbUnId = mId;
+			if (PC_GetLayoutSets (&layoutInfo, &dbUnId) == NoError) {
+				info.sizeX = layoutInfo.sizeX;
+				info.sizeY = layoutInfo.sizeY;
+				info.hasSize = true;
+				if (layoutInfo.customData != nullptr) {
+					delete layoutInfo.customData;
+					layoutInfo.customData = nullptr;
+				}
+			}
 			allMasters.Push (info);
 		}
 	}
@@ -2959,20 +3617,30 @@ GSErrCode Do_ScanUnusedMasterLayouts (void)
 		return NoError;
 	}
 
-	report.Append ("\n\n");
-	report.Append (GetResString (STR_RES_REPORT, RS_MASTER_LIST));
-	const UInt32 maxToList = 40;
-	UInt32 listed = 0;
-	for (const auto& ml : unusedMasters) {
-		if (listed >= maxToList) {
-			report.Append ("\n...");
-			break;
-		}
-		report.Append ("\n- ");
-		report.Append (ml.name);
-		listed++;
+	GS::Array<GS::UniString> previewLines;
+	GS::UniString clip;
+	AppendTsvRow (clip, {
+		GetResString (STR_RES_REPORT, RS_TBL_NUM),
+		GetResString (STR_RES_REPORT, RS_TBL_MASTER_NAME),
+		GetResString (STR_RES_REPORT, RS_TBL_WIDTH_MM),
+		GetResString (STR_RES_REPORT, RS_TBL_HEIGHT_MM)
+	});
+	for (UIndex i = 0; i < unusedMasters.GetSize (); i++) {
+		const MasterLayoutInfo& ml = unusedMasters[i];
+		if (previewLines.GetSize () < kMaxScanReportItems)
+			previewLines.Push (ml.name);
+		AppendTsvRow (clip, {
+			GS::UniString::Printf ("%lu", (unsigned long) (i + 1)),
+			ml.name,
+			ml.hasSize ? FormatMm (ml.sizeX) : GS::UniString (),
+			ml.hasSize ? FormatMm (ml.sizeY) : GS::UniString ()
+		});
 	}
+	CopyTextToClipboard (clip);
 
+	AppendCompactPreviewList (report, GetResString (STR_RES_REPORT, RS_MASTER_LIST), previewLines, unusedMasters.GetSize ());
+	report.Append ("\n\n");
+	report.Append (GetResString (STR_RES_REPORT, RS_SCAN_CLIPBOARD_NOTE));
 	ShowInfoAlert (FormatSafe (title + "\n" + report));
 
 	// 5. Dialog: rename or just report?
@@ -3105,133 +3773,6 @@ GSErrCode Do_ScanUnusedMasterLayouts (void)
 	return NoError;
 }
 
-GSErrCode Do_DeleteUnusedLayers (void)
-{
-	// Re-scan to get unused layer indices
-	UInt32 layerCount = 0;
-	GSErrCode err = PC_Attribute_GetNum (API_LayerID, &layerCount);
-	if (err != NoError || layerCount == 0) {
-		ShowInfoAlert (FormatSafe (GetResString (STR_RES_REPORT, RS_LAYERDEL_NOTHING)));
-		return NoError;
-	}
-
-	struct LayerEntry {
-		API_AttributeIndex index;
-		GS::UniString name;
-	};
-
-	GS::Array<LayerEntry> allLayers;
-
-	for (Int32 i = 1; i <= (Int32) layerCount; i++) {
-		API_Attribute attrib = {};
-		attrib.header.typeID = API_LayerID;
-		attrib.header.index = PC_AttrIndex (i);
-		GS::UniString uniName;
-		attrib.header.uniStringNamePtr = &uniName;
-
-		err = ACAPI_Attribute_Get (&attrib);
-		if (err == APIERR_DELETED)
-			continue;
-		if (err != NoError)
-			continue;
-
-		LayerEntry entry;
-		entry.index = PC_AttrIndex (i);
-		entry.name = uniName;
-		allLayers.Push (entry);
-	}
-
-	// Collect used layers
-	GS::Array<bool> layerUsed;
-	for (UInt32 i = 0; i <= layerCount; i++)
-		layerUsed.Push (false);
-
-	const API_ElemTypeID types[] = {
-		API_WallID, API_ColumnID, API_BeamID, API_WindowID, API_DoorID,
-		API_ObjectID, API_LampID, API_SlabID, API_RoofID, API_MeshID,
-		API_DimensionID, API_RadialDimensionID, API_LevelDimensionID,
-		API_AngleDimensionID, API_TextID, API_LabelID, API_ZoneID,
-		API_HatchID, API_LineID, API_PolyLineID, API_ArcID, API_CircleID,
-		API_SplineID, API_HotspotID, API_CutPlaneID, API_CameraID,
-		API_CamSetID, API_SectElemID, API_DrawingID, API_PictureID,
-		API_HotlinkID, API_CurtainWallID, API_ShellID, API_SkylightID,
-		API_MorphID, API_ChangeMarkerID, API_StairID, API_RailingID,
-		API_BeamSegmentID, API_ColumnSegmentID, API_OpeningID
-	};
-
-	for (const auto& typeID : types) {
-		GS::Array<API_Guid> elemList;
-		ACAPI_Element_GetElemList (API_ElemType (typeID), &elemList);
-		for (const auto& guid : elemList) {
-			API_Element element = {};
-			element.header.guid = guid;
-			if (ACAPI_Element_Get (&element) == NoError) {
-				GS::UInt32 li = (GS::UInt32) PC_AttrToInt (element.header.layer);
-				if (li > 0 && li < layerUsed.GetSize ())
-					layerUsed[li] = true;
-			}
-		}
-	}
-
-	// Find unused (skip index 1 = "ArchiCAD Layer")
-	GS::Array<LayerEntry> unusedLayers;
-	for (UInt32 i = 0; i < allLayers.GetSize (); i++) {
-		if (allLayers[i].index == PC_AttrIndex (1))
-			continue;
-		GS::UInt32 li = (GS::UInt32) PC_AttrToInt (allLayers[i].index);
-		if (li >= layerUsed.GetSize () || !layerUsed[li])
-			unusedLayers.Push (allLayers[i]);
-	}
-
-	if (unusedLayers.IsEmpty ()) {
-		ShowInfoAlert (FormatSafe (
-			GetResString (STR_RES_REPORT, RS_LAYERDEL_TITLE) + "\n" +
-			GetResString (STR_RES_REPORT, RS_LAYERDEL_NOTHING)));
-		return NoError;
-	}
-
-	// Rename with _null_ prefix
-	GS::Int32 renamedCount = 0;
-	GS::Int32 skippedCount = 0;
-	GS::Int32 failCount = 0;
-
-	for (UInt32 i = 0; i < unusedLayers.GetSize (); i++) {
-		if (unusedLayers[i].name.BeginsWith ("_null_")) {
-			skippedCount++;
-			continue;
-		}
-
-		API_Attribute attrib = {};
-		attrib.header.typeID = API_LayerID;
-		attrib.header.index = unusedLayers[i].index;
-
-		GS::UniString newName = "_null_" + unusedLayers[i].name;
-		attrib.header.uniStringNamePtr = &newName;
-
-		err = ACAPI_Attribute_Modify (&attrib, nullptr);
-		if (err == NoError)
-			renamedCount++;
-		else
-			failCount++;
-	}
-
-	GS::UniString title = GetResString (STR_RES_REPORT, RS_LAYERDEL_TITLE);
-	GS::UniString result;
-	result.Append (GetResString (STR_RES_REPORT, RS_LAYERDEL_RENAMED));
-	AppendNumber (result, renamedCount);
-	if (skippedCount > 0) {
-		result.Append (GS::UniString::Printf ("\nУже с префиксом _null_: %d", (int) skippedCount));
-	}
-	if (failCount > 0) {
-		result.Append ("\n");
-		result.Append (GetResString (STR_RES_REPORT, RS_LAYERDEL_RENFAIL));
-		AppendNumber (result, failCount);
-	}
-
-	ShowInfoAlert (FormatSafe (title + "\n" + result));
-	return NoError;
-}
-
 GSErrCode Do_ProjectStats (void)
 {
 	GS::UniString title = GetResString (STR_RES_REPORT, RS_STAT_TITLE);
@@ -3330,10 +3871,11 @@ GSErrCode Do_ProjectStats (void)
 GSErrCode Do_About (void)
 {
 	GS::UniString title = GetResString (STR_RES_ADDON_INFO, 1);
-	GS::UniString body = GetResString (STR_RES_REPORT, RS_ABOUT_BODY);
+	GS::UniString body = GS::UniString::Printf ("Project Cleaner v%s\n\n", PC_VERSION_STR)
+		+ GetResString (STR_RES_REPORT, RS_ABOUT_BODY);
 	DGAlert (DG_INFORMATION,
 			 title,
-			 body,
+			 FormatSafe (body),
 			 GS::UniString (),
 			 "OK");
 	Do_ProjectStats ();
@@ -3390,6 +3932,7 @@ GSErrCode __ACENV_CALL	MenuHandler (const API_MenuParams* menuParams)
 		switch (itemIndex) {
 			case 1:		return Do_TogglePalette ();
 			case 2:		return Do_About ();
+			case 3:		return Do_CheckUpdates ();
 			default:	break;
 		}
 	}
@@ -3439,6 +3982,8 @@ GSErrCode __ACENV_CALL	ProjectEventHandler (API_NotifyEventID notifID, Int32 /*p
 
 GSErrCode __ACENV_CALL	Initialize (void)
 {
+	CleanupOldUpdateBackup ();
+
 	GSErrCode err = PC_InstallMenuHandler (MENU_RES_CLEANUP, MenuHandler);
 	if (err == NoError)
 		err = PC_InstallMenuHandler (MENU_RES_ANALYSIS, MenuHandler);

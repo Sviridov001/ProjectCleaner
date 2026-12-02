@@ -219,6 +219,9 @@ if (WIN32)
 		"$<$<CONFIG:Debug>:${ACAP_STAT_DIR}/ACAP_STATD.lib>"
 		"$<$<CONFIG:Release>:${ACAP_STAT_DIR}/ACAP_STAT.lib>"
 		"$<$<CONFIG:RelWithDebInfo>:${ACAP_STAT_DIR}/ACAP_STAT.lib>"
+		winhttp
+		bcrypt
+		shell32
 	)
 else ()
 	find_library (CocoaFramework Cocoa)

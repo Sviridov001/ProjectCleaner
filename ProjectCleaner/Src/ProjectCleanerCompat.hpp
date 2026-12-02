@@ -82,6 +82,36 @@ inline GSErrCode	PC_GetLayoutDatabases (GS::Array<API_DatabaseUnId>* databaseUnI
 	return ACAPI_Database_GetLayoutDatabases (nullptr, databaseUnIds);
 }
 
+inline GSErrCode	PC_GetSectionDatabases (GS::Array<API_DatabaseUnId>* databaseUnIds)
+{
+	return ACAPI_Database_GetSectionDatabases (nullptr, databaseUnIds);
+}
+
+inline GSErrCode	PC_GetElevationDatabases (GS::Array<API_DatabaseUnId>* databaseUnIds)
+{
+	return ACAPI_Database_GetElevationDatabases (nullptr, databaseUnIds);
+}
+
+inline GSErrCode	PC_GetInteriorElevationDatabases (GS::Array<API_DatabaseUnId>* databaseUnIds)
+{
+	return ACAPI_Database_GetInteriorElevationDatabases (nullptr, databaseUnIds);
+}
+
+inline GSErrCode	PC_GetDetailDatabases (GS::Array<API_DatabaseUnId>* databaseUnIds)
+{
+	return ACAPI_Database_GetDetailDatabases (nullptr, databaseUnIds);
+}
+
+inline GSErrCode	PC_GetWorksheetDatabases (GS::Array<API_DatabaseUnId>* databaseUnIds)
+{
+	return ACAPI_Database_GetWorksheetDatabases (nullptr, databaseUnIds);
+}
+
+inline GSErrCode	PC_GetDocumentFrom3DDatabases (GS::Array<API_DatabaseUnId>* databaseUnIds)
+{
+	return ACAPI_Database_GetDocumentFrom3DDatabases (nullptr, databaseUnIds);
+}
+
 inline GSErrCode	PC_GetDatabaseInfo (API_DatabaseInfo* databaseInfo)
 {
 	return ACAPI_Window_GetDatabaseInfo (databaseInfo);
@@ -110,6 +140,12 @@ inline GSErrCode	PC_ChangeCurrentDatabase (API_DatabaseInfo* databaseInfo)
 inline GSErrCode	PC_LibPart_Get (API_LibPart* libPart)
 {
 	return ACAPI_LibraryPart_Get (libPart);
+}
+
+inline GSErrCode	PC_LibPart_GetSection (Int32 libInd, API_LibPartSection* section, GSHandle* sectionHdl,
+										   GS::UniString* sectionStr, GS::UniString* password = nullptr)
+{
+	return ACAPI_LibraryPart_GetSection (libInd, section, sectionHdl, sectionStr, password);
 }
 
 inline GSErrCode	PC_LibPart_GetNum (Int32* count)
@@ -208,6 +244,16 @@ inline GSErrCode	PC_CatchProjectEvent (API_NotifyEventID whichNotification, APIP
 	return ACAPI_ProjectOperation_CatchProjectEvent (whichNotification, handlerProc);
 }
 
+inline GSErrCode	PC_GetStorySettings (API_StoryInfo* storyInfo)
+{
+	return ACAPI_ProjectSetting_GetStorySettings (storyInfo);
+}
+
+inline GSErrCode	PC_CalcBounds (const API_Elem_Head* elemHead, API_Box3D* extent3D)
+{
+	return ACAPI_Element_CalcBounds (elemHead, extent3D);
+}
+
 #else
 
 inline API_AttributeIndex	PC_AttrIndex (Int32 index)				{ return index; }
@@ -281,6 +327,36 @@ inline GSErrCode	PC_GetLayoutDatabases (GS::Array<API_DatabaseUnId>* databaseUnI
 	return ACAPI_Database (APIDb_GetLayoutDatabasesID, nullptr, databaseUnIds);
 }
 
+inline GSErrCode	PC_GetSectionDatabases (GS::Array<API_DatabaseUnId>* databaseUnIds)
+{
+	return ACAPI_Database (APIDb_GetSectionDatabasesID, nullptr, databaseUnIds);
+}
+
+inline GSErrCode	PC_GetElevationDatabases (GS::Array<API_DatabaseUnId>* databaseUnIds)
+{
+	return ACAPI_Database (APIDb_GetElevationDatabasesID, nullptr, databaseUnIds);
+}
+
+inline GSErrCode	PC_GetInteriorElevationDatabases (GS::Array<API_DatabaseUnId>* databaseUnIds)
+{
+	return ACAPI_Database (APIDb_GetInteriorElevationDatabasesID, nullptr, databaseUnIds);
+}
+
+inline GSErrCode	PC_GetDetailDatabases (GS::Array<API_DatabaseUnId>* databaseUnIds)
+{
+	return ACAPI_Database (APIDb_GetDetailDatabasesID, nullptr, databaseUnIds);
+}
+
+inline GSErrCode	PC_GetWorksheetDatabases (GS::Array<API_DatabaseUnId>* databaseUnIds)
+{
+	return ACAPI_Database (APIDb_GetWorksheetDatabasesID, nullptr, databaseUnIds);
+}
+
+inline GSErrCode	PC_GetDocumentFrom3DDatabases (GS::Array<API_DatabaseUnId>* databaseUnIds)
+{
+	return ACAPI_Database (APIDb_GetDocumentFrom3DDatabasesID, nullptr, databaseUnIds);
+}
+
 inline GSErrCode	PC_GetDatabaseInfo (API_DatabaseInfo* databaseInfo)
 {
 	return ACAPI_Database (APIDb_GetDatabaseInfoID, databaseInfo);
@@ -309,6 +385,12 @@ inline GSErrCode	PC_ChangeCurrentDatabase (API_DatabaseInfo* databaseInfo)
 inline GSErrCode	PC_LibPart_Get (API_LibPart* libPart)
 {
 	return ACAPI_LibPart_Get (libPart);
+}
+
+inline GSErrCode	PC_LibPart_GetSection (Int32 libInd, API_LibPartSection* section, GSHandle* sectionHdl,
+										   GS::UniString* sectionStr, GS::UniString* password = nullptr)
+{
+	return ACAPI_LibPart_GetSection (libInd, section, sectionHdl, sectionStr, password);
 }
 
 inline GSErrCode	PC_LibPart_GetNum (Int32* count)
@@ -366,6 +448,16 @@ inline GSErrCode	PC_InstallMenuHandler (short menuStrResID, APIMenuCommandProc* 
 inline GSErrCode	PC_CatchProjectEvent (API_NotifyEventID whichNotification, APIProjectEventHandlerProc* handlerProc)
 {
 	return ACAPI_Notify_CatchProjectEvent (whichNotification, handlerProc);
+}
+
+inline GSErrCode	PC_GetStorySettings (API_StoryInfo* storyInfo)
+{
+	return ACAPI_Environment (APIEnv_GetStorySettingsID, storyInfo, nullptr);
+}
+
+inline GSErrCode	PC_CalcBounds (const API_Elem_Head* elemHead, API_Box3D* extent3D)
+{
+	return ACAPI_Database (APIDb_CalcBoundsID, const_cast<API_Elem_Head*> (elemHead), extent3D);
 }
 
 #endif

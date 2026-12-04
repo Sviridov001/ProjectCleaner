@@ -25,7 +25,8 @@ private:
 		BtnCreateSlabs		= 9,
 		BtnDimChain			= 10,
 		BtnWallChain		= 11,
-		BtnAbout			= 12
+		BtnDoorPiers		= 12,
+		BtnAbout			= 13
 	};
 
 	DG::IconButton	btnScanDeleteViews;
@@ -39,6 +40,7 @@ private:
 	DG::IconButton	btnCreateSlabs;
 	DG::IconButton	btnDimChain;
 	DG::IconButton	btnWallChain;
+	DG::IconButton	btnDoorPiers;
 	DG::IconButton	btnAbout;
 
 	// Thin lines between the button groups (same grouping as the add-on menu)

@@ -55,3 +55,7 @@
 'GICN' 32711 "Calc Wall Volumes" {
 	"PCVolumes"
 }
+
+'GICN' 32712 "Door Pier Dimensions" {
+	"PCDoorPiers"
+}

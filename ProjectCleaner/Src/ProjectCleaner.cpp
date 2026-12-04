@@ -195,6 +195,11 @@
 #define RS_TBL_MASTER_NAME	160	// "Master layout name"
 #define RS_TBL_WIDTH_MM		161	// "Width, mm"
 #define RS_TBL_HEIGHT_MM	162	// "Height, mm"
+#define RS_DOORPIER_TITLE	181	// door piers dimensioning title
+#define RS_DOORPIER_NO_SEL	182	// "No doors selected."
+#define RS_DOORPIER_CREATED	183	// "Created pier dimensions: "
+#define RS_DOORPIER_SKIPPED	184	// "Skipped doors (non-straight walls / wrong story): "
+#define RS_DOORPIER_NONE	185	// "No abutting walls found near selected doors."
 
 static const UInt32 kMaxScanReportItems = 10;
 
@@ -1973,6 +1978,7 @@ static GSErrCode	CreateZoneFromHatchPoly (API_Coord** srcCoords, Int32** srcPend
 	return NoError;
 }
 
+
 // -----------------------------------------------------------------------------
 // Create one slab from hatch polygon (contour copied 1:1, holes and arcs kept)
 // -----------------------------------------------------------------------------
@@ -2123,6 +2129,7 @@ GSErrCode Do_CreateSlabsFromHatches (void)
 		BMKillHandle ((GSHandle*) &selInfo.marquee.coords);
 	return NoError;
 }
+
 
 // -----------------------------------------------------------------------------
 // Dimension chain through wall openings (static chain, wall start -> jambs -> end)
@@ -2324,13 +2331,16 @@ static GSErrCode CreateDimChainForWall (const API_Element& wallElem, const GS::A
 // -----------------------------------------------------------------------------
 
 static bool FindHoleHotspot (const API_Guid& openGuid, API_ElemTypeID elemType, double jambDist,
-							  const API_Coord& wallBeg, double ux, double uy, Int32& outInIndex, API_Coord& outCoord)
+							  const API_Coord& wallBeg, double ux, double uy, Int32& outInIndex, API_Coord& outCoord,
+							  const API_Coord* preferNear = nullptr)
 {
 	GS::Array<API_ElementHotspot> hotspots;
 	if (ACAPI_Element_GetHotspots (openGuid, &hotspots) != NoError)
 		return false;
 
 	API_NeigID holeID = (elemType == API_DoorID) ? APINeig_DoorHole : APINeig_WindHole;
+	bool found = false;
+	double bestDistSq = 1e30;
 	for (const auto& hs : hotspots) {
 		const API_Neig& neig = hs.first;
 		if (neig.neigID != holeID)
@@ -2338,12 +2348,24 @@ static bool FindHoleHotspot (const API_Guid& openGuid, API_ElemTypeID elemType, 
 		double proj = (hs.second.x - wallBeg.x) * ux + (hs.second.y - wallBeg.y) * uy;
 		if (fabs (proj - jambDist) > 0.01) // 1 cm tolerance
 			continue;
-		outInIndex = neig.inIndex;
-		outCoord.x = hs.second.x;
-		outCoord.y = hs.second.y;
-		return true;
+		if (preferNear == nullptr) {
+			outInIndex = neig.inIndex;
+			outCoord.x = hs.second.x;
+			outCoord.y = hs.second.y;
+			return true;
+		}
+		const double dx = hs.second.x - preferNear->x;
+		const double dy = hs.second.y - preferNear->y;
+		const double dSq = dx * dx + dy * dy;
+		if (!found || dSq < bestDistSq) {
+			found = true;
+			bestDistSq = dSq;
+			outInIndex = neig.inIndex;
+			outCoord.x = hs.second.x;
+			outCoord.y = hs.second.y;
+		}
 	}
-	return false;
+	return found;
 }
 
 static GSErrCode CreateAssocDimChainForWall (const API_Element& wallElem, const GS::Array<DimOpenInfo>& openings, short targetFloorInd)
@@ -2573,11 +2595,12 @@ GSErrCode Do_DimChainWallOpenings (void)
 	return NoError;
 }
 
+
 // -----------------------------------------------------------------------------
-// Dimension chain of thicknesses + gaps of selected parallel walls (associative)
-// Faces computed from ref line via offsetFromOutside (covers flipped/composite).
-// Each dimension point is bound to a wall face neig (inIndex 11 / 21, see the
-// AssociativeDimensionsOnWallThickness example in the DevKit).
+// Dimension chain of thicknesses + gaps of selected parallel walls and/or columns.
+// Wall faces are computed from ref line via offsetFromOutside (inIndex 11 / 21).
+// Column faces use extreme floor-plan hotspots (associative APINeig_Colu) with
+// an analytical fallback for circular/single-hotspot columns.
 // -----------------------------------------------------------------------------
 
 // Returns the coordinate of the given neig (best effort, used to identify the
@@ -2605,6 +2628,183 @@ static double DistToLine (const API_Coord& coord, const API_Coord& pt, double ux
 	return fabs ((coord.x - pt.x) * (-uy) + (coord.y - pt.y) * ux);
 }
 
+// Identifies which wall face neig index (11 / 21) belongs to outside vs inside face.
+static bool ResolveWallFaceNeigIndices (const API_Element& wall, const API_Coord& pOut, const API_Coord& pIn,
+										double ux, double uy, Int32& outIdxOut, Int32& outIdxIn)
+{
+	outIdxOut = 11;
+	outIdxIn = 21;
+	double bestOut = 1e9, bestIn = 1e9;
+	const Int32 indices[2] = { 11, 21 };
+	const API_NeigID neigIDs[2] = { APINeig_WallOn, APINeig_WallPlOn };
+	bool foundOut = false, foundIn = false;
+	for (Int32 ii = 0; ii < 2; ii++) {
+		for (Int32 ni = 0; ni < 2; ni++) {
+			API_Coord nc = {};
+			if (!GetNeigCoord (wall.header.guid, neigIDs[ni], indices[ii], &nc))
+				continue;
+			double distOut = DistToLine (nc, pOut, ux, uy);
+			double distIn  = DistToLine (nc, pIn, ux, uy);
+			const double tol = 1e-3; // 1 mm
+			if (distOut < tol && distOut < bestOut) { bestOut = distOut; outIdxOut = indices[ii]; foundOut = true; }
+			if (distIn  < tol && distIn  < bestIn)  { bestIn  = distIn;  outIdxIn  = indices[ii]; foundIn  = true; }
+		}
+	}
+	if (!foundOut || !foundIn || outIdxOut == outIdxIn) {
+		outIdxOut = 11;
+		outIdxIn = 21;
+		return false;
+	}
+	return true;
+}
+
+struct ChainFaceInfo {
+	double			t;
+	API_Coord		coord;
+	API_ElemTypeID	elemType;
+	API_Guid		elemGuid;
+	bool			isLine;
+	Int32			inIndex;
+	bool			associative;
+};
+
+static bool CollectColumnChainFaces (const API_Element& col, double mx, double my, GS::Array<ChainFaceInfo>& outFaces)
+{
+	GS::Array<API_ElementHotspot> hotspots;
+	if (ACAPI_Element_GetHotspots (col.header.guid, &hotspots) == NoError && !hotspots.IsEmpty ()) {
+		bool hasMin = false, hasMax = false;
+		double minT = 0.0, maxT = 0.0;
+		API_Neig minNeig = {}, maxNeig = {};
+		API_Coord minCoord = {}, maxCoord = {};
+
+		for (const auto& hs : hotspots) {
+			const API_Neig& neig = hs.first;
+			if (neig.neigID == APINeig_None || neig.neigID == APINeig_ColuOn || neig.neigID == APINeig_ColumnSegmentOn)
+				continue;
+
+			const double t = hs.second.x * mx + hs.second.y * my;
+			if (!hasMin || t < minT - 1e-6 || (fabs (t - minT) <= 1e-6 && minNeig.inIndex <= 0 && neig.inIndex > 0)) {
+				hasMin = true;
+				minT = t;
+				minNeig = neig;
+				minCoord = { hs.second.x, hs.second.y };
+			}
+			if (!hasMax || t > maxT + 1e-6 || (fabs (t - maxT) <= 1e-6 && maxNeig.inIndex <= 0 && neig.inIndex > 0)) {
+				hasMax = true;
+				maxT = t;
+				maxNeig = neig;
+				maxCoord = { hs.second.x, hs.second.y };
+			}
+		}
+
+		if (hasMin && hasMax && (maxT - minT) > 1e-4) {
+			auto makeFace = [&] (double t, const API_Coord& c, const API_Neig& neig) {
+				ChainFaceInfo fi = {};
+				fi.t = t;
+				fi.coord = c;
+				fi.elemType = (neig.neigID == APINeig_ColumnSegment) ? API_ColumnSegmentID : API_ColumnID;
+				fi.elemGuid = (neig.guid != APINULLGuid) ? neig.guid : col.header.guid;
+				fi.isLine = false;
+				fi.inIndex = neig.inIndex;
+				fi.associative = true;
+				return fi;
+			};
+			outFaces.Push (makeFace (minT, minCoord, minNeig));
+			outFaces.Push (makeFace (maxT, maxCoord, maxNeig));
+			return true;
+		}
+	}
+
+	// Analytical fallback (e.g. circular column exposing only center hotspot)
+	API_ElementMemo colMemo = {};
+	if (ACAPI_Element_GetMemo (col.header.guid, &colMemo) != NoError)
+		return false;
+
+	double projHalf = 0.0;
+	API_Coord center = col.column.origoPos;
+	if (col.column.nSegments > 0 && colMemo.columnSegments != nullptr) {
+		const API_ColumnSegmentType& seg = colMemo.columnSegments[0];
+		const double ven = (seg.venThick > 0.0) ? seg.venThick : 0.0;
+		const double halfW = 0.5 * seg.assemblySegmentData.nominalWidth + ven;
+		const double halfH = 0.5 * (seg.assemblySegmentData.circleBased
+									? seg.assemblySegmentData.nominalWidth
+									: seg.assemblySegmentData.nominalHeight) + ven;
+
+		const int anchor = (col.column.coreAnchor >= 0 && col.column.coreAnchor <= 8) ? col.column.coreAnchor : 4;
+		const int colIdx = anchor % 3;
+		const int rowIdx = anchor / 3;
+		const double lx = (1 - colIdx) * halfW;
+		const double ly = (rowIdx - 1) * halfH;
+		const double ca = cos (col.column.axisRotationAngle);
+		const double sa = sin (col.column.axisRotationAngle);
+		center.x += lx * ca - ly * sa;
+		center.y += lx * sa + ly * ca;
+
+		if (seg.assemblySegmentData.circleBased) {
+			projHalf = halfW;
+		} else {
+			projHalf = halfW * fabs (ca * mx + sa * my) + halfH * fabs (-sa * mx + ca * my);
+		}
+	}
+	ACAPI_DisposeElemMemoHdls (&colMemo);
+
+	if (projHalf <= 1e-4)
+		return false;
+
+	const double cT = center.x * mx + center.y * my;
+	auto makeStaticFace = [&] (double sign) {
+		ChainFaceInfo fi = {};
+		fi.t = cT + sign * projHalf;
+		fi.coord = { center.x + sign * projHalf * mx, center.y + sign * projHalf * my };
+		fi.elemType = API_ColumnID;
+		fi.elemGuid = col.header.guid;
+		fi.isLine = false;
+		fi.inIndex = 0;
+		fi.associative = false;
+		return fi;
+	};
+	outFaces.Push (makeStaticFace (-1.0));
+	outFaces.Push (makeStaticFace (1.0));
+	return true;
+}
+
+static void ResolveColumnsDimensionAxis (const GS::Array<API_Element>& cols, double& outMx, double& outMy)
+{
+	double bestDistSq = -1.0;
+	double dvx = 1.0, dvy = 0.0;
+	for (UInt32 i = 0; i < cols.GetSize (); i++) {
+		for (UInt32 j = i + 1; j < cols.GetSize (); j++) {
+			const double dx = cols[j].column.origoPos.x - cols[i].column.origoPos.x;
+			const double dy = cols[j].column.origoPos.y - cols[i].column.origoPos.y;
+			const double dSq = dx * dx + dy * dy;
+			if (dSq > bestDistSq) {
+				bestDistSq = dSq;
+				dvx = dx;
+				dvy = dy;
+			}
+		}
+	}
+
+	const double ang = cols[0].column.axisRotationAngle;
+	const double ux = cos (ang), uy = sin (ang);
+	const double vx = -uy, vy = ux;
+
+	if (bestDistSq > 1e-8) {
+		const double dist = sqrt (bestDistSq);
+		const double nx = dvx / dist;
+		const double ny = dvy / dist;
+		if (fabs (nx * ux + ny * uy) >= 0.996) {
+			outMx = ux; outMy = uy;
+		} else if (fabs (nx * vx + ny * vy) >= 0.996) {
+			outMx = vx; outMy = vy;
+		} else {
+			outMx = nx; outMy = ny;
+		}
+	} else {
+		outMx = ux; outMy = uy;
+	}
+}
+
 GSErrCode Do_WallThicknessChain (void)
 {
 	GS::UniString title = GetResString (STR_RES_REPORT, RS_WALLCHAIN_TITLE);
@@ -2620,9 +2820,10 @@ GSErrCode Do_WallThicknessChain (void)
 		return NoError;
 	}
 
-	// Collect unique straight walls
+	// Collect unique straight walls and columns
 	GS::HashSet<API_Guid> seen;
 	GS::Array<API_Element> walls;
+	GS::Array<API_Element> cols;
 	for (const API_Neig& neig : selNeigs) {
 		if (seen.Contains (neig.guid))
 			continue;
@@ -2631,62 +2832,64 @@ GSErrCode Do_WallThicknessChain (void)
 		elem.header.guid = neig.guid;
 		if (ACAPI_Element_Get (&elem) != NoError)
 			continue;
-		if (elem.header.type != API_WallID)
-			continue;
-		if (elem.wall.type != APIWtyp_Normal || fabs (elem.wall.angle) > 1e-9)
-			continue;
-		if (fabs (elem.wall.thickness - elem.wall.thickness1) > 1e-6)
-			continue; // trapezoid — non-parallel faces
-		double dx = elem.wall.endC.x - elem.wall.begC.x;
-		double dy = elem.wall.endC.y - elem.wall.begC.y;
-		if (sqrt (dx * dx + dy * dy) < 1e-6)
-			continue;
-		walls.Push (elem);
+		if (elem.header.type == API_WallID) {
+			if (elem.wall.type != APIWtyp_Normal || fabs (elem.wall.angle) > 1e-9)
+				continue;
+			if (fabs (elem.wall.thickness - elem.wall.thickness1) > 1e-6)
+				continue; // trapezoid — non-parallel faces
+			double dx = elem.wall.endC.x - elem.wall.begC.x;
+			double dy = elem.wall.endC.y - elem.wall.begC.y;
+			if (sqrt (dx * dx + dy * dy) < 1e-6)
+				continue;
+			walls.Push (elem);
+		} else if (elem.header.type == API_ColumnID) {
+			cols.Push (elem);
+		}
 	}
 
-	if (walls.GetSize () < 2) {
+	if (walls.GetSize () + cols.GetSize () < 2) {
 		if (selInfo.marquee.coords != nullptr)
 			BMKillHandle ((GSHandle*) &selInfo.marquee.coords);
 		ShowInfoAlert (FormatSafe (title + "\n" + GetResString (STR_RES_REPORT, RS_WALLCHAIN_NO_SEL)));
 		return NoError;
 	}
 
-	// Reference direction from first wall; keep only parallel ones (tolerance ~0.5 deg)
-	double rdx = walls[0].wall.endC.x - walls[0].wall.begC.x;
-	double rdy = walls[0].wall.endC.y - walls[0].wall.begC.y;
-	double rL = sqrt (rdx * rdx + rdy * rdy);
-	rdx /= rL; rdy /= rL;
+	// Keep walls parallel to the first wall (tolerance ~0.5 deg); if no walls, derive axis from columns
 	GS::Array<API_Element> parWalls;
 	UInt32 skippedCount = 0;
-	for (const auto& w : walls) {
-		double dx = w.wall.endC.x - w.wall.begC.x;
-		double dy = w.wall.endC.y - w.wall.begC.y;
-		double L = sqrt (dx * dx + dy * dy);
-		dx /= L; dy /= L;
-		double cross = fabs (dx * rdy - dy * rdx); // sin of angle
-		if (cross > 0.0087) { // > ~0.5 deg
-			skippedCount++;
-			continue;
+	double mx = 0.0, my = 0.0;
+	if (!walls.IsEmpty ()) {
+		double rdx = walls[0].wall.endC.x - walls[0].wall.begC.x;
+		double rdy = walls[0].wall.endC.y - walls[0].wall.begC.y;
+		double rL = sqrt (rdx * rdx + rdy * rdy);
+		rdx /= rL; rdy /= rL;
+		for (const auto& w : walls) {
+			double dx = w.wall.endC.x - w.wall.begC.x;
+			double dy = w.wall.endC.y - w.wall.begC.y;
+			double L = sqrt (dx * dx + dy * dy);
+			dx /= L; dy /= L;
+			double cross = fabs (dx * rdy - dy * rdx); // sin of angle
+			if (cross > 0.0087) { // > ~0.5 deg
+				skippedCount++;
+				continue;
+			}
+			parWalls.Push (w);
 		}
-		parWalls.Push (w);
+		mx = -rdy;
+		my = rdx;
+	} else {
+		ResolveColumnsDimensionAxis (cols, mx, my);
 	}
-	if (parWalls.GetSize () < 2) {
+
+	if (parWalls.GetSize () + cols.GetSize () < 2) {
 		if (selInfo.marquee.coords != nullptr)
 			BMKillHandle ((GSHandle*) &selInfo.marquee.coords);
 		ShowInfoAlert (FormatSafe (title + "\n" + GetResString (STR_RES_REPORT, RS_WALLCHAIN_NO_SEL)));
 		return NoError;
 	}
 
-	// Dimension axis = perpendicular to walls; use normal of first wall
-	double mx = -rdy, my = rdx;
-	// Faces of each wall projected on axis
-	struct FaceInfo {
-		double t;
-		API_Coord coord;
-		API_Guid wallGuid;
-		Int32 inIndex;	// wall face neig index: 11 = reference-line side, 21 = opposite
-	};
-	GS::Array<FaceInfo> faceInfos;
+	// Faces of each wall and column projected on dimension axis (mx, my)
+	GS::Array<ChainFaceInfo> faceInfos;
 	UInt32 unverifiedFaces = 0;
 	for (const auto& w : parWalls) {
 		double dx = w.wall.endC.x - w.wall.begC.x;
@@ -2709,43 +2912,28 @@ GSErrCode Do_WallThicknessChain (void)
 		// and the default (11 = outside face, 21 = inside face) is the fallback.
 		Int32 idxOut = 11, idxIn = 21;
 		if (fabs (tOut - tIn) > 1e-6) {
-			double bestOut = 1e9, bestIn = 1e9;
-			const Int32  indices[2] = { 11, 21 };
-			const API_NeigID neigIDs[2] = { APINeig_WallOn, APINeig_WallPlOn };
-			bool foundOut = false, foundIn = false;
-			for (Int32 ii = 0; ii < 2; ii++) {
-				for (Int32 ni = 0; ni < 2; ni++) {
-					API_Coord nc = {};
-					if (!GetNeigCoord (w.header.guid, neigIDs[ni], indices[ii], &nc))
-						continue;
-					double distOut = DistToLine (nc, pOut, ux, uy);
-					double distIn  = DistToLine (nc, pIn, ux, uy);
-					const double tol = 1e-3; // 1 mm
-					if (distOut < tol && distOut < bestOut) { bestOut = distOut; idxOut = indices[ii]; foundOut = true; }
-					if (distIn < tol && distIn < bestIn)     { bestIn = distIn;   idxIn  = indices[ii]; foundIn = true; }
-				}
-			}
-			if (!foundOut || !foundIn || idxOut == idxIn) {
-				idxOut = 11;
-				idxIn = 21;
+			if (!ResolveWallFaceNeigIndices (w, pOut, pIn, ux, uy, idxOut, idxIn))
 				unverifiedFaces++;
-			}
 		}
 
-		faceInfos.Push ({ tOut, pOut, w.header.guid, idxOut });
-		faceInfos.Push ({ tIn, pIn, w.header.guid, idxIn });
+		faceInfos.Push ({ tOut, pOut, API_WallID, w.header.guid, true, idxOut, true });
+		faceInfos.Push ({ tIn,  pIn,  API_WallID, w.header.guid, true, idxIn,  true });
+	}
+	for (const auto& c : cols) {
+		if (!CollectColumnChainFaces (c, mx, my, faceInfos))
+			skippedCount++;
 	}
 	// Sort faces by t (keep points in sync)
 	for (UInt32 i = 0; i < faceInfos.GetSize (); i++) {
 		for (UInt32 j = i + 1; j < faceInfos.GetSize (); j++) {
 			if (faceInfos[j].t < faceInfos[i].t) {
-				FaceInfo tmp = faceInfos[i]; faceInfos[i] = faceInfos[j]; faceInfos[j] = tmp;
+				ChainFaceInfo tmp = faceInfos[i]; faceInfos[i] = faceInfos[j]; faceInfos[j] = tmp;
 			}
 		}
 	}
 	// Merge near-duplicates (shared faces)
 	GS::Array<double> pts;
-	GS::Array<FaceInfo> faceInfosMerged;
+	GS::Array<ChainFaceInfo> faceInfosMerged;
 	for (UInt32 i = 0; i < faceInfos.GetSize (); i++) {
 		if (i == 0 || fabs (faceInfos[i].t - faceInfosMerged[faceInfosMerged.GetSize () - 1].t) > 1e-4) {
 			pts.Push (faceInfos[i].t);
@@ -2759,22 +2947,35 @@ GSErrCode Do_WallThicknessChain (void)
 		return NoError;
 	}
 
-	// Dimension line placement: exactly through the clicked point, or 1 m beyond
-	// the average wall center when the user pressed Esc (or input is unavailable).
+	const API_Element& refElem = !parWalls.IsEmpty () ? parWalls[0] : cols[0];
+	const CurrentStoryContext storyCtx = GetCurrentStoryContext ();
+	const short targetFloorInd = storyCtx.hasContext ? storyCtx.actStory : refElem.header.floorInd;
+
+	// Dimension line placement: exactly through the clicked point, or beyond
+	// the average element center when the user pressed Esc (or input is unavailable).
 	const double fallbackOffset = 1000.0;
 	API_Coord linePoint;	// a point on the dimension line
 	API_Coord clickPos = {};
-	GSErrCode perr = PC_GetPoint (GetResString (STR_RES_REPORT, RS_WALLCHAIN_PROMPT), &clickPos, parWalls[0].header.floorInd);
+	GSErrCode perr = PC_GetPoint (GetResString (STR_RES_REPORT, RS_WALLCHAIN_PROMPT), &clickPos, targetFloorInd);
 	if (perr == NoError) {
 		linePoint = clickPos;
 	} else {
 		API_Coord avg = { 0.0, 0.0 };
+		UInt32 avgCount = 0;
 		for (const auto& w : parWalls) {
 			avg.x += (w.wall.begC.x + w.wall.endC.x) * 0.5;
 			avg.y += (w.wall.begC.y + w.wall.endC.y) * 0.5;
+			avgCount++;
 		}
-		avg.x /= static_cast<double> (parWalls.GetSize ());
-		avg.y /= static_cast<double> (parWalls.GetSize ());
+		for (const auto& c : cols) {
+			avg.x += c.column.origoPos.x;
+			avg.y += c.column.origoPos.y;
+			avgCount++;
+		}
+		if (avgCount > 0) {
+			avg.x /= static_cast<double> (avgCount);
+			avg.y /= static_cast<double> (avgCount);
+		}
 		linePoint.x = avg.x + mx * fallbackOffset;
 		linePoint.y = avg.y + my * fallbackOffset;
 	}
@@ -2790,12 +2991,13 @@ GSErrCode Do_WallThicknessChain (void)
 		API_Element element = {};
 		API_ElementMemo memo = {};
 		element.header.type = API_DimensionID;
-		element.header.floorInd = parWalls[0].header.floorInd;
-		element.header.layer = parWalls[0].header.layer;
+		element.header.floorInd = targetFloorInd;
+		element.header.layer = refElem.header.layer;
 		if (ACAPI_Element_GetDefaults (&element, &memo) != NoError) {
 			createErr = APIERR_GENERAL;
 			return createErr;
 		}
+		element.header.floorInd = targetFloorInd;
 
 		element.dimension.dimAppear = APIApp_Normal;
 		element.dimension.textPos = APIPos_Above;
@@ -2816,21 +3018,24 @@ GSErrCode Do_WallThicknessChain (void)
 		}
 
 		for (Int32 i = 0; i < element.dimension.nDimElem; i++) {
-			const FaceInfo& fi = faceInfosMerged[(UInt32) i];
+			const ChainFaceInfo& fi = faceInfosMerged[(UInt32) i];
 			API_DimElem& de = (*memo.dimElems)[i];
 			de.base.loc = fi.coord;
 			de.note = element.dimension.defNote;
 			de.witnessVal = element.dimension.defWitnessVal;
 			de.witnessForm = element.dimension.defWitnessForm;
 
-			// Associative base: reference to a wall face neig
-			de.base.base.type = API_ElemType (API_WallID);
-			de.base.base.guid = fi.wallGuid;
-			de.base.base.line = true;	// WallOn / WallPlOn are line neigs
-			de.base.base.special = 0;
-			de.base.base.inIndex = fi.inIndex;	// 11 = ref-line side face, 21 = opposite face
+			if (fi.associative) {
+				de.base.base.type = API_ElemType (fi.elemType);
+				de.base.base.guid = fi.elemGuid;
+				de.base.base.line = fi.isLine;
+				de.base.base.special = 0;
+				de.base.base.inIndex = fi.inIndex;
+				de.fixedPos = false;
+			} else {
+				de.fixedPos = true;
+			}
 
-			de.fixedPos = false;	// the dimension point follows the referenced wall face
 			de.pos.x = linePoint.x + mx * (fi.t - tLine);
 			de.pos.y = linePoint.y + my * (fi.t - tLine);
 		}
@@ -2864,6 +3069,758 @@ GSErrCode Do_WallThicknessChain (void)
 		report.Append ("\n");
 		report.Append (GetResString (STR_RES_REPORT, RS_WALLCHAIN_SKIPPED));
 		AppendNumber (report, skippedCount);
+	}
+	ShowInfoAlert (FormatSafe (title + "\n" + report));
+	if (selInfo.marquee.coords != nullptr)
+		BMKillHandle ((GSHandle*) &selInfo.marquee.coords);
+	return NoError;
+}
+
+// -----------------------------------------------------------------------------
+// Door pier dimensions: from each jamb of selected doors to the nearest face of
+// an abutting or intersecting wall along the host wall.
+// -----------------------------------------------------------------------------
+
+namespace {
+
+struct LocalPt2D {
+	double s;
+	double n;
+};
+
+struct HostWallFrame {
+	API_Element	wall;
+	API_Coord	beg;
+	double		L;
+	double		ux, uy;
+	double		nx, ny;
+	double		nOut;
+	double		nInBeg;
+	double		nInEnd;
+	double		nMin;
+	double		nMax;
+
+	bool Init (const API_Element& w)
+	{
+		if (w.header.type != API_WallID || w.wall.type != APIWtyp_Normal || fabs (w.wall.angle) > 1e-9)
+			return false;
+		const double dx = w.wall.endC.x - w.wall.begC.x;
+		const double dy = w.wall.endC.y - w.wall.begC.y;
+		L = sqrt (dx * dx + dy * dy);
+		if (L < 1e-6)
+			return false;
+
+		wall = w;
+		beg = w.wall.begC;
+		ux = dx / L;
+		uy = dy / L;
+		nx = -uy;
+		ny = ux;
+
+		const double sFlip = w.wall.flipped ? -1.0 : 1.0;
+		nOut = sFlip * w.wall.offsetFromOutside;
+		nInBeg = -sFlip * (w.wall.thickness - w.wall.offsetFromOutside);
+		nInEnd = -sFlip * (w.wall.thickness1 - w.wall.offsetFromOutside);
+
+		nMin = nOut;
+		if (nInBeg < nMin) nMin = nInBeg;
+		if (nInEnd < nMin) nMin = nInEnd;
+
+		nMax = nOut;
+		if (nInBeg > nMax) nMax = nInBeg;
+		if (nInEnd > nMax) nMax = nInEnd;
+		return true;
+	}
+
+	LocalPt2D ToLocal (const API_Coord& p) const
+	{
+		return {
+			(p.x - beg.x) * ux + (p.y - beg.y) * uy,
+			(p.x - beg.x) * nx + (p.y - beg.y) * ny
+		};
+	}
+
+	API_Coord FromLocal (double s, double n) const
+	{
+		return {
+			beg.x + ux * s + nx * n,
+			beg.y + uy * s + ny * n
+		};
+	}
+};
+
+struct AbutWallFace {
+	double		s;
+	API_Coord	coord;
+	API_Guid	wallGuid;
+	Int32		inIndex;
+	bool		associative;
+};
+
+struct WallOpeningInterval {
+	API_Guid	guid;
+	double		sMin;
+	double		sMax;
+};
+
+struct IntersectingStraightWall {
+	API_Element	wall;
+	API_Coord	corners[4]; // 0:OutBeg, 1:OutEnd, 2:InEnd, 3:InBeg
+	LocalPt2D	local[4];
+	double		wUx, wUy;
+};
+
+struct IntersectingPolyEdge {
+	API_Guid	wallGuid;
+	LocalPt2D	a;
+	LocalPt2D	b;
+};
+
+struct PierDimEndpoint {
+	double			s;
+	API_Coord		coord;
+	API_ElemTypeID	elemType;
+	API_Guid		elemGuid;
+	bool			isLine;
+	char			special;
+	Int32			inIndex;
+	bool			associative;
+};
+
+static bool SegmentIntersectsRect2D (double s0, double n0, double s1, double n1,
+									 double sMin, double sMax, double nMin, double nMax)
+{
+	const double ds = s1 - s0;
+	const double dn = n1 - n0;
+	double t0 = 0.0;
+	double t1 = 1.0;
+
+	const double p[4] = { -ds, ds, -dn, dn };
+	const double q[4] = { s0 - sMin, sMax - s0, n0 - nMin, nMax - n0 };
+	for (int i = 0; i < 4; i++) {
+		if (fabs (p[i]) < 1e-12) {
+			if (q[i] < 0.0)
+				return false;
+		} else {
+			const double r = q[i] / p[i];
+			if (p[i] < 0.0) {
+				if (r > t1) return false;
+				if (r > t0) t0 = r;
+			} else {
+				if (r < t0) return false;
+				if (r < t1) t1 = r;
+			}
+		}
+	}
+	return t0 <= t1;
+}
+
+static bool PointInPoly2D (double s, double n, const LocalPt2D* pts, UInt32 count)
+{
+	bool inside = false;
+	for (UInt32 i = 0, j = count - 1; i < count; j = i++) {
+		const bool yi = (pts[i].n > n);
+		const bool yj = (pts[j].n > n);
+		if (yi != yj) {
+			const double sInt = (pts[j].s - pts[i].s) * (n - pts[i].n) / (pts[j].n - pts[i].n) + pts[i].s;
+			if (s < sInt)
+				inside = !inside;
+		}
+	}
+	return inside;
+}
+
+static bool BuildStraightWallQuad (const API_Element& w, API_Coord outCorners[4], double& outUx, double& outUy)
+{
+	if (w.header.type != API_WallID || w.wall.type != APIWtyp_Normal || fabs (w.wall.angle) > 1e-9)
+		return false;
+
+	const double dx = w.wall.endC.x - w.wall.begC.x;
+	const double dy = w.wall.endC.y - w.wall.begC.y;
+	const double wL = sqrt (dx * dx + dy * dy);
+	if (wL < 1e-6)
+		return false;
+
+	outUx = dx / wL;
+	outUy = dy / wL;
+	const double wNx = -outUy;
+	const double wNy = outUx;
+	const double sFlip = w.wall.flipped ? -1.0 : 1.0;
+	const double dOut = w.wall.offsetFromOutside;
+	const double dInBeg = w.wall.thickness - dOut;
+	const double dInEnd = w.wall.thickness1 - dOut;
+
+	outCorners[0] = { w.wall.begC.x + wNx * sFlip * dOut,   w.wall.begC.y + wNy * sFlip * dOut };
+	outCorners[1] = { w.wall.endC.x + wNx * sFlip * dOut,   w.wall.endC.y + wNy * sFlip * dOut };
+	outCorners[2] = { w.wall.endC.x - wNx * sFlip * dInEnd, w.wall.endC.y - wNy * sFlip * dInEnd };
+	outCorners[3] = { w.wall.begC.x - wNx * sFlip * dInBeg, w.wall.begC.y - wNy * sFlip * dInBeg };
+	return true;
+}
+
+static bool ClipEdgeToNSpanAndEval (const LocalPt2D& a, const LocalPt2D& b,
+									double nClipMin, double nClipMax,
+									double nWallFace, double& outS)
+{
+	const double dn = b.n - a.n;
+	double t0 = 0.0;
+	double t1 = 1.0;
+	if (fabs (dn) < 1e-12) {
+		if (a.n < nClipMin || a.n > nClipMax)
+			return false;
+	} else {
+		double rMin = (nClipMin - a.n) / dn;
+		double rMax = (nClipMax - a.n) / dn;
+		if (rMin > rMax) {
+			const double tmp = rMin; rMin = rMax; rMax = tmp;
+		}
+		if (rMin > t0) t0 = rMin;
+		if (rMax < t1) t1 = rMax;
+		if (t0 > t1)
+			return false;
+	}
+
+	const double n0 = a.n + dn * t0;
+	const double s0 = a.s + (b.s - a.s) * t0;
+	const double n1 = a.n + dn * t1;
+	const double s1 = a.s + (b.s - a.s) * t1;
+
+	const double lowN = (n0 < n1) ? n0 : n1;
+	const double highN = (n0 > n1) ? n0 : n1;
+	if (fabs (n1 - n0) > 1e-9 && nWallFace >= lowN - 1e-9 && nWallFace <= highN + 1e-9) {
+		const double ratio = (nWallFace - n0) / (n1 - n0);
+		outS = s0 + (s1 - s0) * ratio;
+	} else {
+		outS = (fabs (n0 - nWallFace) <= fabs (n1 - nWallFace)) ? s0 : s1;
+	}
+	return true;
+}
+
+static void AnalyzeHostWallAbutments (const HostWallFrame& hf, const GS::Array<API_Element>& allWalls,
+									  GS::Array<AbutWallFace>& outFaces, double& outSideSign, double& outNWallFace)
+{
+	outFaces.Clear ();
+	const double kContactTol = 0.015; // 1.5 cm tolerance for wall joints
+	const double sBoxMin = -kContactTol;
+	const double sBoxMax = hf.L + kContactTol;
+	const double nBoxMin = hf.nMin - kContactTol;
+	const double nBoxMax = hf.nMax + kContactTol;
+	const double nMid = 0.5 * (hf.nMin + hf.nMax);
+
+	UInt32 minusSideWalls = 0;
+	UInt32 plusSideWalls = 0;
+	GS::Array<IntersectingStraightWall> hitStraight;
+	GS::Array<IntersectingPolyEdge> hitPolyEdges;
+
+	for (const auto& w : allWalls) {
+		if (w.header.guid == hf.wall.header.guid)
+			continue;
+
+		if (w.wall.type == APIWtyp_Normal && fabs (w.wall.angle) <= 1e-9) {
+			IntersectingStraightWall isw = {};
+			isw.wall = w;
+			if (!BuildStraightWallQuad (w, isw.corners, isw.wUx, isw.wUy))
+				continue;
+
+			const double cross = fabs (isw.wUx * hf.uy - isw.wUy * hf.ux);
+			if (cross < 0.05) // skip parallel walls (< ~2.9 deg)
+				continue;
+
+			double wSMin = 1e30, wSMax = -1e30, wNMin = 1e30, wNMax = -1e30;
+			for (int k = 0; k < 4; k++) {
+				isw.local[k] = hf.ToLocal (isw.corners[k]);
+				if (isw.local[k].s < wSMin) wSMin = isw.local[k].s;
+				if (isw.local[k].s > wSMax) wSMax = isw.local[k].s;
+				if (isw.local[k].n < wNMin) wNMin = isw.local[k].n;
+				if (isw.local[k].n > wNMax) wNMax = isw.local[k].n;
+			}
+			if (wSMax < sBoxMin || wSMin > sBoxMax || wNMax < nBoxMin || wNMin > nBoxMax)
+				continue;
+
+			bool intersects = false;
+			for (int k = 0; k < 4; k++) {
+				const LocalPt2D& a = isw.local[k];
+				const LocalPt2D& b = isw.local[(k + 1) % 4];
+				if (SegmentIntersectsRect2D (a.s, a.n, b.s, b.n, sBoxMin, sBoxMax, nBoxMin, nBoxMax)) {
+					intersects = true;
+					break;
+				}
+			}
+			if (!intersects) {
+				if (PointInPoly2D (0.0, nMid, isw.local, 4) || PointInPoly2D (hf.L, nMid, isw.local, 4))
+					intersects = true;
+			}
+			if (!intersects)
+				continue;
+
+			if (wNMin < hf.nMin - 0.05) minusSideWalls++;
+			if (wNMax > hf.nMax + 0.05) plusSideWalls++;
+			hitStraight.Push (isw);
+		} else if (w.wall.type == APIWtyp_Poly) {
+			API_ElementMemo wMemo = {};
+			if (ACAPI_Element_GetMemo (w.header.guid, &wMemo, APIMemoMask_Polygon) != NoError)
+				continue;
+			if (wMemo.coords != nullptr && wMemo.pends != nullptr && w.wall.poly.nSubPolys >= 1) {
+				const Int32 nVerts = (*wMemo.pends)[w.wall.poly.nSubPolys];
+				GS::Array<LocalPt2D> outerPts;
+				GS::Array<IntersectingPolyEdge> candidateEdges;
+				double wNMin = 1e30, wNMax = -1e30;
+				bool intersects = false;
+
+				Int32 begInd = 1;
+				for (Int32 sp = 1; sp <= w.wall.poly.nSubPolys; sp++) {
+					const Int32 endInd = (*wMemo.pends)[sp];
+					if (endInd > begInd && endInd <= nVerts) {
+						if (sp == 1) {
+							for (Int32 vi = begInd; vi <= endInd; vi++) {
+								const LocalPt2D lp = hf.ToLocal ((*wMemo.coords)[vi]);
+								outerPts.Push (lp);
+								if (lp.n < wNMin) wNMin = lp.n;
+								if (lp.n > wNMax) wNMax = lp.n;
+							}
+						}
+						for (Int32 vi = begInd; vi < endInd; vi++) {
+							const LocalPt2D a = hf.ToLocal ((*wMemo.coords)[vi]);
+							const LocalPt2D b = hf.ToLocal ((*wMemo.coords)[vi + 1]);
+							if (SegmentIntersectsRect2D (a.s, a.n, b.s, b.n, sBoxMin, sBoxMax, nBoxMin, nBoxMax))
+								intersects = true;
+							const double es = b.s - a.s;
+							const double en = b.n - a.n;
+							const double eLen = sqrt (es * es + en * en);
+							if (eLen > 1e-6 && fabs (en / eLen) >= 0.05)
+								candidateEdges.Push ({ w.header.guid, a, b });
+						}
+					}
+					begInd = endInd + 1;
+				}
+				if (!intersects && !outerPts.IsEmpty ()) {
+					if (PointInPoly2D (0.0, nMid, &outerPts[0], outerPts.GetSize ()) ||
+						PointInPoly2D (hf.L, nMid, &outerPts[0], outerPts.GetSize ()))
+						intersects = true;
+				}
+				if (intersects) {
+					if (wNMin < hf.nMin - 0.05) minusSideWalls++;
+					if (wNMax > hf.nMax + 0.05) plusSideWalls++;
+					for (const auto& ce : candidateEdges)
+						hitPolyEdges.Push (ce);
+				}
+			}
+			ACAPI_DisposeElemMemoHdls (&wMemo);
+		}
+	}
+
+	if (minusSideWalls != plusSideWalls)
+		outSideSign = (minusSideWalls > plusSideWalls) ? -1.0 : 1.0;
+	else
+		outSideSign = -1.0;
+
+	outNWallFace = (outSideSign > 0.0) ? hf.nMax : hf.nMin;
+
+	for (const auto& isw : hitStraight) {
+		const bool isUniform = fabs (isw.wall.wall.thickness - isw.wall.wall.thickness1) <= 1e-6;
+		const bool isPerp = (fabs (isw.wUx * hf.ux + isw.wUy * hf.uy) <= 0.0087); // within ~0.5 deg of 90 deg
+		Int32 idxOut = 11, idxIn = 21;
+		bool assoc = false;
+		if (isUniform && isPerp)
+			assoc = ResolveWallFaceNeigIndices (isw.wall, isw.corners[0], isw.corners[3], isw.wUx, isw.wUy, idxOut, idxIn);
+
+		const LocalPt2D faceA[2] = { isw.local[0], isw.local[3] };
+		const LocalPt2D faceB[2] = { isw.local[1], isw.local[2] };
+		const Int32 faceIdx[2]   = { idxOut, idxIn };
+		for (int fi = 0; fi < 2; fi++) {
+			double sFace = 0.0;
+			if (!ClipEdgeToNSpanAndEval (faceA[fi], faceB[fi], nBoxMin, nBoxMax, outNWallFace, sFace))
+				continue;
+			if (sFace < sBoxMin || sFace > sBoxMax)
+				continue;
+
+			AbutWallFace af = {};
+			af.s = sFace;
+			af.coord = hf.FromLocal (sFace, outNWallFace);
+			af.wallGuid = isw.wall.header.guid;
+			af.inIndex = faceIdx[fi];
+			af.associative = assoc;
+			outFaces.Push (af);
+		}
+	}
+
+	for (const auto& pe : hitPolyEdges) {
+		double sFace = 0.0;
+		if (!ClipEdgeToNSpanAndEval (pe.a, pe.b, nBoxMin, nBoxMax, outNWallFace, sFace))
+			continue;
+		if (sFace < sBoxMin || sFace > sBoxMax)
+			continue;
+
+		AbutWallFace af = {};
+		af.s = sFace;
+		af.coord = hf.FromLocal (sFace, outNWallFace);
+		af.wallGuid = pe.wallGuid;
+		af.inIndex = 0;
+		af.associative = false;
+		outFaces.Push (af);
+	}
+}
+
+static void CollectHostWallOpenings (const HostWallFrame& hf, const CurrentStoryContext& storyCtx,
+									 GS::Array<WallOpeningInterval>& outIntervals)
+{
+	outIntervals.Clear ();
+	const API_ElemTypeID opTypes[3] = { API_DoorID, API_WindowID, API_OpeningID };
+	for (int ti = 0; ti < 3; ti++) {
+		GS::Array<API_Guid> guids;
+		PC_GetConnectedElements (hf.wall.header.guid, opTypes[ti], &guids);
+		for (const API_Guid& og : guids) {
+			API_Element op = {};
+			op.header.guid = og;
+			if (ACAPI_Element_Get (&op) != NoError)
+				continue;
+			if (!IsOpeningOnCurrentStory (op, storyCtx))
+				continue;
+
+			double sMin = 0.0, sMax = 0.0;
+			if (op.header.type == API_DoorID || op.header.type == API_WindowID) {
+				const double loc = (op.header.type == API_DoorID) ? op.door.objLoc : op.window.objLoc;
+				const double w = (op.header.type == API_DoorID) ? op.door.openingBase.width : op.window.openingBase.width;
+				if (w < 1e-6)
+					continue;
+				sMin = loc - w * 0.5;
+				sMax = loc + w * 0.5;
+			} else if (op.header.type == API_OpeningID) {
+				const double w = op.opening.extrusionGeometryData.parameters.width;
+				if (w < 1e-6)
+					continue;
+				const API_Coord3D bp = op.opening.extrusionGeometryData.frame.basePoint;
+				const double proj = (bp.x - hf.beg.x) * hf.ux + (bp.y - hf.beg.y) * hf.uy;
+				sMin = proj - w * 0.5;
+				sMax = proj + w * 0.5;
+			} else {
+				continue;
+			}
+			outIntervals.Push ({ og, sMin, sMax });
+		}
+	}
+}
+
+static bool HasInterveningOpening (const GS::Array<WallOpeningInterval>& openings, const API_Guid& selfDoorGuid,
+									double sStart, double sEnd)
+{
+	const double low = (sStart < sEnd) ? sStart : sEnd;
+	const double high = (sStart > sEnd) ? sStart : sEnd;
+	for (const auto& op : openings) {
+		if (op.guid == selfDoorGuid)
+			continue;
+		if (op.sMax > low + 0.002 && op.sMin < high - 0.002)
+			return true;
+	}
+	return false;
+}
+
+static GSErrCode CreateSingleDoorPierDimension (const HostWallFrame& hf, short targetFloorInd,
+												double dimDx, double dimDy, double nLine,
+												const PierDimEndpoint& endA, const PierDimEndpoint& endB,
+												bool& outUsedStaticFallback)
+{
+	outUsedStaticFallback = false;
+
+	const API_Coord lineA = hf.FromLocal (endA.s, nLine);
+	const API_Coord lineB = hf.FromLocal (endB.s, nLine);
+	const double tA = lineA.x * dimDx + lineA.y * dimDy;
+	const double tB = lineB.x * dimDx + lineB.y * dimDy;
+
+	const PierDimEndpoint* pts[2] = { &endA, &endB };
+	API_Coord posPts[2] = { lineA, lineB };
+	if (tB < tA) {
+		pts[0] = &endB;
+		pts[1] = &endA;
+		posPts[0] = lineB;
+		posPts[1] = lineA;
+	}
+
+	auto tryCreate = [&] (bool forceStatic) -> GSErrCode {
+		API_Element element = {};
+		API_ElementMemo memo = {};
+		GSErrCode err = InitWallDimChainElement (hf.wall, targetFloorInd, posPts[0], dimDx, dimDy,
+												  2, forceStatic, element, memo);
+		if (err != NoError)
+			return err;
+
+		for (Int32 i = 0; i < 2; i++) {
+			const PierDimEndpoint& ep = *pts[i];
+			API_DimElem& de = (*memo.dimElems)[i];
+			de.note = element.dimension.defNote;
+			de.witnessVal = element.dimension.defWitnessVal;
+			de.witnessForm = element.dimension.defWitnessForm;
+			de.pos = posPts[i];
+
+			if (!forceStatic && ep.associative) {
+				de.base.base.type = API_ElemType (ep.elemType);
+				de.base.base.guid = ep.elemGuid;
+				de.base.base.line = ep.isLine;
+				de.base.base.special = ep.special;
+				de.base.base.inIndex = ep.inIndex;
+				de.base.loc = ep.coord;
+				de.fixedPos = false;
+			} else {
+				de.base.loc = ep.coord;
+				de.fixedPos = true;
+			}
+		}
+
+		err = ACAPI_Element_Create (&element, &memo);
+		ACAPI_DisposeElemMemoHdls (&memo);
+		return err;
+	};
+
+	const bool canTryAssoc = endA.associative || endB.associative;
+	if (canTryAssoc) {
+		if (tryCreate (false) == NoError)
+			return NoError;
+		outUsedStaticFallback = true;
+	}
+	return tryCreate (true);
+}
+
+} // namespace
+
+GSErrCode Do_DimDoorPiers (void)
+{
+	GS::UniString title = GetResString (STR_RES_REPORT, RS_DOORPIER_TITLE);
+
+	API_SelectionInfo selInfo;
+	BNZeroMemory (&selInfo, sizeof (API_SelectionInfo));
+	GS::Array<API_Neig> selNeigs;
+	GSErrCode err = ACAPI_Selection_Get (&selInfo, &selNeigs, true, false, API_InsidePartially);
+	if (err != NoError || selNeigs.IsEmpty ()) {
+		if (selInfo.marquee.coords != nullptr)
+			BMKillHandle ((GSHandle*) &selInfo.marquee.coords);
+		ShowInfoAlert (FormatSafe (title + "\n" + GetResString (STR_RES_REPORT, RS_DOORPIER_NO_SEL)));
+		return NoError;
+	}
+
+	const CurrentStoryContext storyCtx = GetCurrentStoryContext ();
+
+	struct DoorGroup {
+		API_Element				hostWall;
+		GS::Array<API_Element>	doors;
+	};
+
+	GS::HashSet<API_Guid> seen;
+	GS::HashTable<API_Guid, UInt32> wallToGroup;
+	GS::Array<DoorGroup> groups;
+	UInt32 selectedDoorCount = 0;
+	UInt32 skippedDoors = 0;
+
+	for (const API_Neig& neig : selNeigs) {
+		if (seen.Contains (neig.guid))
+			continue;
+		seen.Add (neig.guid);
+
+		API_Element elem = {};
+		elem.header.guid = neig.guid;
+		if (ACAPI_Element_Get (&elem) != NoError)
+			continue;
+		if (elem.header.type != API_DoorID)
+			continue;
+
+		selectedDoorCount++;
+		if (!IsOpeningOnCurrentStory (elem, storyCtx)) {
+			skippedDoors++;
+			continue;
+		}
+		if (elem.door.openingBase.width < 1e-6 || elem.door.owner == APINULLGuid) {
+			skippedDoors++;
+			continue;
+		}
+
+		API_Element hostWall = {};
+		hostWall.header.guid = elem.door.owner;
+		if (ACAPI_Element_Get (&hostWall) != NoError ||
+			hostWall.header.type != API_WallID ||
+			hostWall.wall.type != APIWtyp_Normal ||
+			fabs (hostWall.wall.angle) > 1e-9)
+		{
+			skippedDoors++;
+			continue;
+		}
+
+		UInt32 grpIdx = 0;
+		if (wallToGroup.Get (hostWall.header.guid, &grpIdx)) {
+			groups[grpIdx].doors.Push (elem);
+		} else {
+			DoorGroup dg;
+			dg.hostWall = hostWall;
+			dg.doors.Push (elem);
+			grpIdx = groups.GetSize ();
+			groups.Push (dg);
+			wallToGroup.Add (hostWall.header.guid, grpIdx);
+		}
+	}
+
+	if (selectedDoorCount == 0) {
+		if (selInfo.marquee.coords != nullptr)
+			BMKillHandle ((GSHandle*) &selInfo.marquee.coords);
+		ShowInfoAlert (FormatSafe (title + "\n" + GetResString (STR_RES_REPORT, RS_DOORPIER_NO_SEL)));
+		return NoError;
+	}
+
+	GS::Array<API_Guid> allWallGuids;
+	ACAPI_Element_GetElemList (API_WallID, &allWallGuids,
+							   APIFilt_OnVisLayer | APIFilt_OnActFloor | APIFilt_IsVisibleByRenovation);
+	GS::Array<API_Element> allWalls;
+	for (const API_Guid& wg : allWallGuids) {
+		API_Element w = {};
+		w.header.guid = wg;
+		if (ACAPI_Element_Get (&w) == NoError && w.header.type == API_WallID)
+			allWalls.Push (w);
+	}
+
+	const double kMinPierLen = 0.002; // 2 mm
+	const double kDimOffset = 0.35;   // 350 mm from wall face
+
+	UInt32 createdCount = 0;
+	UInt32 staticFallbackCount = 0;
+	UInt32 failedCount = 0;
+
+	err = ACAPI_CallUndoableCommand ("Размеры простенков", [&] () -> GSErrCode {
+		for (const auto& grp : groups) {
+			HostWallFrame hf = {};
+			if (!hf.Init (grp.hostWall)) {
+				skippedDoors += grp.doors.GetSize ();
+				continue;
+			}
+
+			GS::Array<AbutWallFace> abutFaces;
+			double sideSign = -1.0;
+			double nWallFace = hf.nMin;
+			AnalyzeHostWallAbutments (hf, allWalls, abutFaces, sideSign, nWallFace);
+			if (abutFaces.IsEmpty ())
+				continue;
+
+			GS::Array<WallOpeningInterval> hostOpenings;
+			CollectHostWallOpenings (hf, storyCtx, hostOpenings);
+
+			double dimDx = hf.ux;
+			double dimDy = hf.uy;
+			if (dimDx < -1e-6 || (fabs (dimDx) <= 1e-6 && dimDy < 0.0)) {
+				dimDx = -dimDx;
+				dimDy = -dimDy;
+			}
+			const double nLine = nWallFace + sideSign * kDimOffset;
+			const short targetFloorInd = storyCtx.hasContext ? storyCtx.actStory : hf.wall.header.floorInd;
+
+			for (const auto& door : grp.doors) {
+				const double halfW = door.door.openingBase.width * 0.5;
+				double sL = door.door.objLoc - halfW;
+				double sR = door.door.objLoc + halfW;
+
+				const API_Coord nearL = hf.FromLocal (sL, nWallFace);
+				const API_Coord nearR = hf.FromLocal (sR, nWallFace);
+
+				Int32 holeIdxL = 0, holeIdxR = 0;
+				API_Coord holeCoordL = {}, holeCoordR = {};
+				const bool hasHsL = FindHoleHotspot (door.header.guid, API_DoorID, sL, hf.beg, hf.ux, hf.uy, holeIdxL, holeCoordL, &nearL);
+				const bool hasHsR = FindHoleHotspot (door.header.guid, API_DoorID, sR, hf.beg, hf.ux, hf.uy, holeIdxR, holeCoordR, &nearR);
+				if (hasHsL)
+					sL = hf.ToLocal (holeCoordL).s;
+				if (hasHsR)
+					sR = hf.ToLocal (holeCoordR).s;
+
+				auto makeDoorEp = [&] (double sDoor, bool hasHs, Int32 holeIdx, const API_Coord& holeCoord) {
+					PierDimEndpoint ep = {};
+					ep.s = sDoor;
+					ep.coord = hasHs ? holeCoord : hf.FromLocal (sDoor, nWallFace);
+					ep.elemType = API_DoorID;
+					ep.elemGuid = door.header.guid;
+					ep.isLine = false;
+					ep.special = 1;
+					ep.inIndex = holeIdx;
+					ep.associative = hasHs;
+					return ep;
+				};
+
+				auto makeWallEp = [&] (const AbutWallFace& f) {
+					PierDimEndpoint ep = {};
+					ep.s = f.s;
+					ep.coord = f.coord;
+					ep.elemType = API_WallID;
+					ep.elemGuid = f.wallGuid;
+					ep.isLine = true;
+					ep.special = 0;
+					ep.inIndex = f.inIndex;
+					ep.associative = f.associative;
+					return ep;
+				};
+
+				// Left side (-s): nearest abutting wall face with f.s <= sL + 1mm
+				Int32 bestLeftIdx = -1;
+				for (UInt32 fi = 0; fi < abutFaces.GetSize (); fi++) {
+					if (abutFaces[fi].s <= sL + 1e-3) {
+						if (bestLeftIdx < 0 || abutFaces[fi].s > abutFaces[(UInt32) bestLeftIdx].s)
+							bestLeftIdx = (Int32) fi;
+					}
+				}
+				if (bestLeftIdx >= 0) {
+					const AbutWallFace& f = abutFaces[(UInt32) bestLeftIdx];
+					if (sL - f.s >= kMinPierLen && !HasInterveningOpening (hostOpenings, door.header.guid, f.s, sL)) {
+						bool usedFallback = false;
+						if (CreateSingleDoorPierDimension (hf, targetFloorInd, dimDx, dimDy, nLine,
+														   makeWallEp (f), makeDoorEp (sL, hasHsL, holeIdxL, holeCoordL),
+														   usedFallback) == NoError)
+						{
+							createdCount++;
+							if (usedFallback)
+								staticFallbackCount++;
+						} else {
+							failedCount++;
+						}
+					}
+				}
+
+				// Right side (+s): nearest abutting wall face with f.s >= sR - 1mm
+				Int32 bestRightIdx = -1;
+				for (UInt32 fi = 0; fi < abutFaces.GetSize (); fi++) {
+					if (abutFaces[fi].s >= sR - 1e-3) {
+						if (bestRightIdx < 0 || abutFaces[fi].s < abutFaces[(UInt32) bestRightIdx].s)
+							bestRightIdx = (Int32) fi;
+					}
+				}
+				if (bestRightIdx >= 0) {
+					const AbutWallFace& f = abutFaces[(UInt32) bestRightIdx];
+					if (f.s - sR >= kMinPierLen && !HasInterveningOpening (hostOpenings, door.header.guid, sR, f.s)) {
+						bool usedFallback = false;
+						if (CreateSingleDoorPierDimension (hf, targetFloorInd, dimDx, dimDy, nLine,
+														   makeDoorEp (sR, hasHsR, holeIdxR, holeCoordR), makeWallEp (f),
+														   usedFallback) == NoError)
+						{
+							createdCount++;
+							if (usedFallback)
+								staticFallbackCount++;
+						} else {
+							failedCount++;
+						}
+					}
+				}
+			}
+		}
+		return NoError;
+	});
+
+	GS::UniString report;
+	if (createdCount > 0) {
+		report.Append (GetResString (STR_RES_REPORT, RS_DOORPIER_CREATED));
+		AppendNumber (report, createdCount);
+	} else {
+		report.Append (GetResString (STR_RES_REPORT, RS_DOORPIER_NONE));
+	}
+	if (staticFallbackCount > 0) {
+		report.Append (GS::UniString::Printf ("\n(static-размеров: %u — associative не привязался)", staticFallbackCount));
+	}
+	if (skippedDoors > 0) {
+		report.Append ("\n");
+		report.Append (GetResString (STR_RES_REPORT, RS_DOORPIER_SKIPPED));
+		AppendNumber (report, skippedDoors);
+	}
+	if (failedCount > 0) {
+		report.Append (GS::UniString::Printf ("\nНе удалось создать размеров: %u", failedCount));
 	}
 	ShowInfoAlert (FormatSafe (title + "\n" + report));
 	if (selInfo.marquee.coords != nullptr)
@@ -3926,6 +4883,7 @@ GSErrCode __ACENV_CALL	MenuHandler (const API_MenuParams* menuParams)
 		switch (itemIndex) {
 			case 1:		return Do_DimChainWallOpenings ();
 			case 2:		return Do_WallThicknessChain ();
+			case 3:		return Do_DimDoorPiers ();
 			default:	break;
 		}
 	} else if (menuResID == MENU_RES_SERVICE) {

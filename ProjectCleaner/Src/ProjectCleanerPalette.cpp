@@ -14,27 +14,28 @@ extern GSErrCode Do_CreateZonesFromHatches (void);
 extern GSErrCode Do_CreateSlabsFromHatches (void);
 extern GSErrCode Do_DimChainWallOpenings (void);
 extern GSErrCode Do_WallThicknessChain (void);
+extern GSErrCode Do_DimDoorPiers (void);
 extern GSErrCode Do_About (void);
 
 #define PAL_RES_ID 32600
 
 // Icon button geometry: 32x32 buttons, 2 px inside a group and 12 px between
 // groups. The groups follow the add-on menu topics:
-//   cleanup (4) | analysis (3) | create (2) | dimensions (2) | service (1)
-static const short kBtnCount = 12;
+//   cleanup (4) | analysis (3) | create (2) | dimensions (3) | service (1)
+static const short kBtnCount = 13;
 static const short kBtnStep  = 34;
 static const short kGroupGap = 12;
-static const short kHorizWidth  = 454;
+static const short kHorizWidth  = 488;
 static const short kHorizHeight = 34;
 static const short kVertWidth   = 48;
-static const short kVertHeight  = 458;
-static const short kHorizX[kBtnCount] = { 4, 38, 72, 106, 150, 184, 218, 262, 296, 340, 374, 418 };
-static const short kVertY[kBtnCount]  = { 2, 36, 70, 104, 150, 184, 218, 264, 298, 344, 378, 424 };
+static const short kVertHeight  = 492;
+static const short kHorizX[kBtnCount] = { 4, 38, 72, 106, 150, 184, 218, 262, 296, 340, 374, 408, 452 };
+static const short kVertY[kBtnCount]  = { 2, 36, 70, 104, 150, 184, 218, 264, 298, 344, 378, 412, 458 };
 
 // Vertical separator lines between the groups (same offsets as kHorizX/kVertY)
 static const short kSepCount = 4;
-static const short kHorizSepX[kSepCount] = { 143, 255, 333, 411 };
-static const short kVertSepY[kSepCount]  = { 143, 257, 337, 417 };
+static const short kHorizSepX[kSepCount] = { 143, 255, 333, 445 };
+static const short kVertSepY[kSepCount]  = { 143, 257, 337, 451 };
 
 // {6B1E4A72-3C58-4D9E-9F27-08B5A1C6D3E4}
 static const GS::Guid s_PaletteGuid ("6B1E4A72-3C58-4D9E-9F27-08B5A1C6D3E4");
@@ -104,11 +105,12 @@ ProjectCleanerPalette::ProjectCleanerPalette ():
 	btnCreateSlabs		(GetReference (), BtnCreateSlabs),
 	btnDimChain			(GetReference (), BtnDimChain),
 	btnWallChain		(GetReference (), BtnWallChain),
+	btnDoorPiers		(GetReference (), BtnDoorPiers),
 	btnAbout			(GetReference (), BtnAbout),
-	sepGroup1			(GetReference (), 13),
-	sepGroup2			(GetReference (), 14),
-	sepGroup3			(GetReference (), 15),
-	sepGroup4			(GetReference (), 16)
+	sepGroup1			(GetReference (), 14),
+	sepGroup2			(GetReference (), 15),
+	sepGroup3			(GetReference (), 16),
+	sepGroup4			(GetReference (), 17)
 {
 	this->Attach (*this);
 	AttachToAllItems (*this);
@@ -138,7 +140,7 @@ void ProjectCleanerPalette::ApplyDockLayout (bool horizontal)
 	DG::IconButton* buttons[kBtnCount] = {
 		&btnScanDeleteViews, &btnScanDeleteLibrary, &btnScanLayers, &btnMasterLayouts,
 		&btnHatchArea, &btnLineLength, &btnWallVolume, &btnCreateZones, &btnCreateSlabs,
-		&btnDimChain, &btnWallChain, &btnAbout
+		&btnDimChain, &btnWallChain, &btnDoorPiers, &btnAbout
 	};
 
 	DG::Separator* seps[kSepCount] = {
@@ -225,8 +227,10 @@ void ProjectCleanerPalette::ItemToolTipRequested (const DG::ItemHelpEvent& ev, G
 		index = 10;
 	else if (item == &btnWallChain)
 		index = 11;
-	else if (item == &btnAbout)
+	else if (item == &btnDoorPiers)
 		index = 12;
+	else if (item == &btnAbout)
+		index = 13;
 
 	if (index > 0)
 		RSGetIndString (toolTipText, TOOLTIP_RES_ID, index, ACAPI_GetOwnResModule ());
@@ -263,8 +267,10 @@ void ProjectCleanerPalette::PanelToolTipRequested (const DG::PanelHelpEvent& ev,
 		index = 10;
 	else if (item == &btnWallChain)
 		index = 11;
-	else if (item == &btnAbout)
+	else if (item == &btnDoorPiers)
 		index = 12;
+	else if (item == &btnAbout)
+		index = 13;
 
 	if (index > 0)
 		RSGetIndString (toolTipText, TOOLTIP_RES_ID, index, ACAPI_GetOwnResModule ());
@@ -332,6 +338,7 @@ void ProjectCleanerPalette::UpdateButtonStates ()
 	btnCreateSlabs.SetStatus (plan);
 	btnDimChain.SetStatus (plan);
 	btnWallChain.SetStatus (plan);
+	btnDoorPiers.SetStatus (plan);
 
 	btnHatchArea.SetStatus (measure);
 	btnLineLength.SetStatus (measure);
@@ -379,6 +386,8 @@ void ProjectCleanerPalette::ButtonClicked (const DG::ButtonClickEvent& ev)
 		Do_CreateSlabsFromHatches ();
 	else if (ev.GetSource () == &btnWallChain)
 		Do_WallThicknessChain ();
+	else if (ev.GetSource () == &btnDoorPiers)
+		Do_DimDoorPiers ();
 	else if (ev.GetSource () == &btnDimChain)
 		Do_DimChainWallOpenings ();
 }

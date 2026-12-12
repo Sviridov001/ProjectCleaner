@@ -1,5 +1,6 @@
 #include "ProjectCleanerPalette.hpp"
 #include "ProjectCleanerCompat.hpp"
+#include "ProjectCleanerMasonryDims.hpp"
 #include "DGApplication.hpp"
 
 // Forward declarations from ProjectCleaner.cpp
@@ -14,7 +15,6 @@ extern GSErrCode Do_CreateZonesFromHatches (void);
 extern GSErrCode Do_CreateSlabsFromHatches (void);
 extern GSErrCode Do_DimChainWallOpenings (void);
 extern GSErrCode Do_WallThicknessChain (void);
-extern GSErrCode Do_DimDoorPiers (void);
 extern GSErrCode Do_About (void);
 
 #define PAL_RES_ID 32600
@@ -105,7 +105,7 @@ ProjectCleanerPalette::ProjectCleanerPalette ():
 	btnCreateSlabs		(GetReference (), BtnCreateSlabs),
 	btnDimChain			(GetReference (), BtnDimChain),
 	btnWallChain		(GetReference (), BtnWallChain),
-	btnDoorPiers		(GetReference (), BtnDoorPiers),
+	btnMasonryDims		(GetReference (), BtnMasonryDims),
 	btnAbout			(GetReference (), BtnAbout),
 	sepGroup1			(GetReference (), 14),
 	sepGroup2			(GetReference (), 15),
@@ -140,7 +140,7 @@ void ProjectCleanerPalette::ApplyDockLayout (bool horizontal)
 	DG::IconButton* buttons[kBtnCount] = {
 		&btnScanDeleteViews, &btnScanDeleteLibrary, &btnScanLayers, &btnMasterLayouts,
 		&btnHatchArea, &btnLineLength, &btnWallVolume, &btnCreateZones, &btnCreateSlabs,
-		&btnDimChain, &btnWallChain, &btnDoorPiers, &btnAbout
+		&btnDimChain, &btnWallChain, &btnMasonryDims, &btnAbout
 	};
 
 	DG::Separator* seps[kSepCount] = {
@@ -227,7 +227,7 @@ void ProjectCleanerPalette::ItemToolTipRequested (const DG::ItemHelpEvent& ev, G
 		index = 10;
 	else if (item == &btnWallChain)
 		index = 11;
-	else if (item == &btnDoorPiers)
+	else if (item == &btnMasonryDims)
 		index = 12;
 	else if (item == &btnAbout)
 		index = 13;
@@ -267,7 +267,7 @@ void ProjectCleanerPalette::PanelToolTipRequested (const DG::PanelHelpEvent& ev,
 		index = 10;
 	else if (item == &btnWallChain)
 		index = 11;
-	else if (item == &btnDoorPiers)
+	else if (item == &btnMasonryDims)
 		index = 12;
 	else if (item == &btnAbout)
 		index = 13;
@@ -338,7 +338,7 @@ void ProjectCleanerPalette::UpdateButtonStates ()
 	btnCreateSlabs.SetStatus (plan);
 	btnDimChain.SetStatus (plan);
 	btnWallChain.SetStatus (plan);
-	btnDoorPiers.SetStatus (plan);
+	btnMasonryDims.SetStatus (plan);
 
 	btnHatchArea.SetStatus (measure);
 	btnLineLength.SetStatus (measure);
@@ -386,8 +386,8 @@ void ProjectCleanerPalette::ButtonClicked (const DG::ButtonClickEvent& ev)
 		Do_CreateSlabsFromHatches ();
 	else if (ev.GetSource () == &btnWallChain)
 		Do_WallThicknessChain ();
-	else if (ev.GetSource () == &btnDoorPiers)
-		Do_DimDoorPiers ();
+	else if (ev.GetSource () == &btnMasonryDims)
+		Do_MasonryDimensionsCurrentStory ();
 	else if (ev.GetSource () == &btnDimChain)
 		Do_DimChainWallOpenings ();
 }

@@ -59,3 +59,7 @@
 'GICN' 32712 "Door Pier Dimensions" {
 	"PCDoorPiers"
 }
+
+'GICN' 32713 "Masonry Dimensions" {
+	"PCMasonryDims"
+}

@@ -254,6 +254,11 @@ inline GSErrCode	PC_CalcBounds (const API_Elem_Head* elemHead, API_Box3D* extent
 	return ACAPI_Element_CalcBounds (elemHead, extent3D);
 }
 
+inline GSErrCode	PC_GetDrawingScale (double* scale)
+{
+	return ACAPI_Drawing_GetDrawingScale (scale);
+}
+
 #else
 
 inline API_AttributeIndex	PC_AttrIndex (Int32 index)				{ return index; }
@@ -458,6 +463,11 @@ inline GSErrCode	PC_GetStorySettings (API_StoryInfo* storyInfo)
 inline GSErrCode	PC_CalcBounds (const API_Elem_Head* elemHead, API_Box3D* extent3D)
 {
 	return ACAPI_Database (APIDb_CalcBoundsID, const_cast<API_Elem_Head*> (elemHead), extent3D);
+}
+
+inline GSErrCode	PC_GetDrawingScale (double* scale)
+{
+	return ACAPI_Database (APIDb_GetDrawingScaleID, scale, nullptr);
 }
 
 #endif

@@ -1,6 +1,7 @@
 #include "ProjectCleanerPalette.hpp"
 #include "ProjectCleanerCompat.hpp"
 #include "ProjectCleanerMasonryDims.hpp"
+#include "ProjectCleanerLintels.hpp"
 #include "DGApplication.hpp"
 
 // Forward declarations from ProjectCleaner.cpp
@@ -21,21 +22,21 @@ extern GSErrCode Do_About (void);
 
 // Icon button geometry: 32x32 buttons, 2 px inside a group and 12 px between
 // groups. The groups follow the add-on menu topics:
-//   cleanup (4) | analysis (3) | create (2) | dimensions (3) | service (1)
-static const short kBtnCount = 13;
+//   cleanup (4) | analysis (3) | create (2) | dimensions (4) | service (1)
+static const short kBtnCount = 14;
 static const short kBtnStep  = 34;
 static const short kGroupGap = 12;
-static const short kHorizWidth  = 488;
+static const short kHorizWidth  = 522;
 static const short kHorizHeight = 34;
 static const short kVertWidth   = 48;
-static const short kVertHeight  = 492;
-static const short kHorizX[kBtnCount] = { 4, 38, 72, 106, 150, 184, 218, 262, 296, 340, 374, 408, 452 };
-static const short kVertY[kBtnCount]  = { 2, 36, 70, 104, 150, 184, 218, 264, 298, 344, 378, 412, 458 };
+static const short kVertHeight  = 526;
+static const short kHorizX[kBtnCount] = { 4, 38, 72, 106, 150, 184, 218, 262, 296, 340, 374, 408, 442, 486 };
+static const short kVertY[kBtnCount]  = { 2, 36, 70, 104, 150, 184, 218, 264, 298, 344, 378, 412, 446, 492 };
 
 // Vertical separator lines between the groups (same offsets as kHorizX/kVertY)
 static const short kSepCount = 4;
-static const short kHorizSepX[kSepCount] = { 143, 255, 333, 445 };
-static const short kVertSepY[kSepCount]  = { 143, 257, 337, 451 };
+static const short kHorizSepX[kSepCount] = { 143, 255, 333, 479 };
+static const short kVertSepY[kSepCount]  = { 143, 257, 337, 485 };
 
 // {6B1E4A72-3C58-4D9E-9F27-08B5A1C6D3E4}
 static const GS::Guid s_PaletteGuid ("6B1E4A72-3C58-4D9E-9F27-08B5A1C6D3E4");
@@ -106,11 +107,12 @@ ProjectCleanerPalette::ProjectCleanerPalette ():
 	btnDimChain			(GetReference (), BtnDimChain),
 	btnWallChain		(GetReference (), BtnWallChain),
 	btnMasonryDims		(GetReference (), BtnMasonryDims),
+	btnLintels			(GetReference (), BtnLintels),
 	btnAbout			(GetReference (), BtnAbout),
-	sepGroup1			(GetReference (), 14),
-	sepGroup2			(GetReference (), 15),
-	sepGroup3			(GetReference (), 16),
-	sepGroup4			(GetReference (), 17)
+	sepGroup1			(GetReference (), 15),
+	sepGroup2			(GetReference (), 16),
+	sepGroup3			(GetReference (), 17),
+	sepGroup4			(GetReference (), 18)
 {
 	this->Attach (*this);
 	AttachToAllItems (*this);
@@ -140,7 +142,7 @@ void ProjectCleanerPalette::ApplyDockLayout (bool horizontal)
 	DG::IconButton* buttons[kBtnCount] = {
 		&btnScanDeleteViews, &btnScanDeleteLibrary, &btnScanLayers, &btnMasterLayouts,
 		&btnHatchArea, &btnLineLength, &btnWallVolume, &btnCreateZones, &btnCreateSlabs,
-		&btnDimChain, &btnWallChain, &btnMasonryDims, &btnAbout
+		&btnDimChain, &btnWallChain, &btnMasonryDims, &btnLintels, &btnAbout
 	};
 
 	DG::Separator* seps[kSepCount] = {
@@ -229,8 +231,10 @@ void ProjectCleanerPalette::ItemToolTipRequested (const DG::ItemHelpEvent& ev, G
 		index = 11;
 	else if (item == &btnMasonryDims)
 		index = 12;
+	else if (item == &btnLintels)
+		index = BtnLintels;
 	else if (item == &btnAbout)
-		index = 13;
+		index = BtnAbout;
 
 	if (index > 0)
 		RSGetIndString (toolTipText, TOOLTIP_RES_ID, index, ACAPI_GetOwnResModule ());
@@ -269,8 +273,10 @@ void ProjectCleanerPalette::PanelToolTipRequested (const DG::PanelHelpEvent& ev,
 		index = 11;
 	else if (item == &btnMasonryDims)
 		index = 12;
+	else if (item == &btnLintels)
+		index = BtnLintels;
 	else if (item == &btnAbout)
-		index = 13;
+		index = BtnAbout;
 
 	if (index > 0)
 		RSGetIndString (toolTipText, TOOLTIP_RES_ID, index, ACAPI_GetOwnResModule ());
@@ -311,8 +317,8 @@ bool ProjectCleanerPalette::IsMeasurementWindowActive ()
 	}
 }
 
-// Wall volume measurement works only on the floor plan and in the 3D model window.
-bool ProjectCleanerPalette::IsWallVolumeActive ()
+// Wall volumes and lintel assignment work only on the floor plan and in the 3D model window.
+bool ProjectCleanerPalette::IsPlanOr3DActive ()
 {
 	switch (GetCurrentWindowType ()) {
 		case APIWind_FloorPlanID:
@@ -342,7 +348,8 @@ void ProjectCleanerPalette::UpdateButtonStates ()
 
 	btnHatchArea.SetStatus (measure);
 	btnLineLength.SetStatus (measure);
-	btnWallVolume.SetStatus (IsWallVolumeActive ());
+	btnWallVolume.SetStatus (IsPlanOr3DActive ());
+	btnLintels.SetStatus (IsPlanOr3DActive ());
 	btnAbout.SetStatus (true);
 }
 
@@ -364,8 +371,13 @@ void ProjectCleanerPalette::ButtonClicked (const DG::ButtonClickEvent& ev)
 		return;
 	}
 	if (ev.GetSource () == &btnWallVolume) {
-		if (IsWallVolumeActive ())
+		if (IsPlanOr3DActive ())
 			Do_CalcWallVolumes ();
+		return;
+	}
+
+	if (ev.GetSource () == &btnLintels) {
+		Do_AssignDoorLintels ();
 		return;
 	}
 

@@ -594,19 +594,25 @@ void PC_AnalyzeHostWallAbutments (const PC_HostWallFrame& hf, const GS::Array<AP
 	}
 }
 
-void PC_CollectHostWallOpenings (const PC_HostWallFrame& hf, const PC_CurrentStoryContext& storyCtx,
+bool PC_CollectHostWallOpenings (const PC_HostWallFrame& hf, const PC_CurrentStoryContext& storyCtx,
 								 GS::Array<PC_WallOpeningInterval>& outIntervals)
 {
 	outIntervals.Clear ();
+	bool complete = true;
 	const API_ElemTypeID opTypes[3] = { API_DoorID, API_WindowID, API_OpeningID };
 	for (int ti = 0; ti < 3; ti++) {
 		GS::Array<API_Guid> guids;
-		PC_GetConnectedElements (hf.wall.header.guid, opTypes[ti], &guids);
+		if (PC_GetConnectedElements (hf.wall.header.guid, opTypes[ti], &guids) != NoError) {
+			complete = false;
+			continue;
+		}
 		for (const API_Guid& og : guids) {
 			API_Element op = {};
 			op.header.guid = og;
-			if (ACAPI_Element_Get (&op) != NoError)
+			if (ACAPI_Element_Get (&op) != NoError) {
+				complete = false;
 				continue;
+			}
 			if (!PC_IsOpeningOnCurrentStory (op, storyCtx))
 				continue;
 
@@ -614,14 +620,18 @@ void PC_CollectHostWallOpenings (const PC_HostWallFrame& hf, const PC_CurrentSto
 			if (op.header.type == API_DoorID || op.header.type == API_WindowID) {
 				const double loc = (op.header.type == API_DoorID) ? op.door.objLoc : op.window.objLoc;
 				const double w = (op.header.type == API_DoorID) ? op.door.openingBase.width : op.window.openingBase.width;
-				if (w < 1e-6)
+				if (w < 1e-6) {
+					complete = false;
 					continue;
+				}
 				sMin = loc - w * 0.5;
 				sMax = loc + w * 0.5;
 			} else if (op.header.type == API_OpeningID) {
 				const double w = op.opening.extrusionGeometryData.parameters.width;
-				if (w < 1e-6)
+				if (w < 1e-6 || op.opening.extrusionGeometryData.parameters.basePolygonType == API_OpeningBasePolygonCustom) {
+					complete = false;
 					continue;
+				}
 				const API_Coord3D bp = op.opening.extrusionGeometryData.frame.basePoint;
 				const double proj = (bp.x - hf.beg.x) * hf.ux + (bp.y - hf.beg.y) * hf.uy;
 				sMin = proj - w * 0.5;
@@ -629,7 +639,12 @@ void PC_CollectHostWallOpenings (const PC_HostWallFrame& hf, const PC_CurrentSto
 			} else {
 				continue;
 			}
+			if (!std::isfinite (sMin) || !std::isfinite (sMax)) {
+				complete = false;
+				continue;
+			}
 			outIntervals.Push ({ og, sMin, sMax });
 		}
 	}
+	return complete;
 }

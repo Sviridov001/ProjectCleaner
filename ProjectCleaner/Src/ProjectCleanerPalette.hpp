@@ -26,7 +26,8 @@ private:
 		BtnDimChain			= 10,
 		BtnWallChain		= 11,
 		BtnMasonryDims		= 12,
-		BtnAbout			= 13
+		BtnLintels			= 13,
+		BtnAbout			= 14
 	};
 
 	DG::IconButton	btnScanDeleteViews;
@@ -41,6 +42,7 @@ private:
 	DG::IconButton	btnDimChain;
 	DG::IconButton	btnWallChain;
 	DG::IconButton	btnMasonryDims;
+	DG::IconButton	btnLintels;
 	DG::IconButton	btnAbout;
 
 	// Thin lines between the button groups (same grouping as the add-on menu)
@@ -65,7 +67,7 @@ private:
 	API_WindowTypeID				GetCurrentWindowType ();
 	bool							IsFloorPlanActive ();
 	bool							IsMeasurementWindowActive ();
-	bool							IsWallVolumeActive ();
+	bool							IsPlanOr3DActive ();
 	void							ApplyDockLayout (bool horizontal);
 
 	bool							pendingLayout = false;

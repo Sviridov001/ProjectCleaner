@@ -63,3 +63,7 @@
 'GICN' 32713 "Masonry Dimensions" {
 	"PCMasonryDims"
 }
+
+'GICN' 32714 "Door lintels" {
+	"PCLintels"
+}

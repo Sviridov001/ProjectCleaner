@@ -25,8 +25,10 @@
 #include	"ProjectCleanerCompat.hpp"
 #include	"ProjectCleanerDimCommon.hpp"
 #include	"ProjectCleanerMasonryDims.hpp"
+#include	"ProjectCleanerLintels.hpp"
 #include	"ProjectCleanerUpdater.hpp"
 #include	"ProjectCleanerVersion.h"
+#include	"ProjectCleanerPrefix.hpp"
 #include	"DGModule.hpp"
 
 // =============================================================================
@@ -114,9 +116,9 @@
 #define RS_LAYERDEL_RENAME	77	// rename title
 #define RS_LAYERDEL_RENAMED	78	// "Renamed layers: "
 #define RS_LAYERDEL_RENFAIL	79	// "Failed to rename: "
-#define RS_LAYER_PROMPT_MSG	80	// "Add _null_ prefix?"
+#define RS_LAYER_PROMPT_MSG	80	// Prefix action prompt
 #define RS_LAYER_PROMPT_YES	81	// "Add prefix"
-#define RS_LAYER_PROMPT_NO	82	// "No, report only"
+#define RS_LAYER_PROMPT_NO	82	// "Report only"
 #define RS_ZONE_TITLE		83	// zone creation report title
 #define RS_ZONE_NO_SEL		84	// "No hatches selected."
 #define RS_ZONE_CREATED		85	// "Created zones: "
@@ -126,9 +128,9 @@
 #define RS_MASTER_UNUSED	89	// "Unused master layouts: "
 #define RS_MASTER_LIST		90	// "Candidates for renaming:"
 #define RS_MASTER_NONE		91	// "No unused master layouts found."
-#define RS_MASTER_PROMPT_MSG	92	// "Add _null_ prefix?"
+#define RS_MASTER_PROMPT_MSG	92	// Prefix action prompt
 #define RS_MASTER_PROMPT_YES	93	// "Add prefix"
-#define RS_MASTER_PROMPT_NO	94	// "No, report only"
+#define RS_MASTER_PROMPT_NO	94	// "Report only"
 #define RS_MASTER_RENAME_TITLE	95	// rename title
 #define RS_MASTER_RENAMED	96	// "Renamed master layouts: "
 #define RS_MASTER_RENFAIL	97	// "Failed to rename: "
@@ -202,6 +204,12 @@
 #define RS_DOORPIER_CREATED	183	// "Created pier dimensions: "
 #define RS_DOORPIER_SKIPPED	184	// "Skipped doors (non-straight walls / wrong story): "
 #define RS_DOORPIER_NONE	185	// "No abutting walls found near selected doors."
+
+#define RS_PREFIX_REMOVE      188
+#define RS_PREFIX_ADD_COUNT   189
+#define RS_PREFIX_REMOVE_COUNT 190
+#define RS_PREFIX_SKIPPED     191
+#define RS_PREFIX_USED_COUNT  192
 
 static const UInt32 kMaxScanReportItems = 10;
 
@@ -3650,13 +3658,57 @@ GSErrCode Do_CalcWallVolumes (void)
 	return NoError;
 }
 
+namespace {
+
+using PC::PrefixAction;
+using PC::PrefixPlan;
+
+PrefixAction ChoosePrefixAction (const PrefixPlan& plan, const GS::UniString& title,
+								 Int32 prompt, Int32 add, Int32 report)
+{
+	if (plan.addCount == 0 && plan.removeCount == 0)
+		return PrefixAction::Report;
+
+	GS::UniString counts;
+	if (plan.addCount > 0) {
+		counts.Append (GetResString (STR_RES_REPORT, RS_PREFIX_ADD_COUNT));
+		AppendNumber (counts, plan.addCount);
+	}
+	if (plan.removeCount > 0) {
+		if (plan.addCount > 0)
+			counts.Append ("\n");
+		counts.Append (GetResString (STR_RES_REPORT, RS_PREFIX_REMOVE_COUNT));
+		AppendNumber (counts, plan.removeCount);
+		counts.Append (GetResString (STR_RES_REPORT, RS_PREFIX_USED_COUNT));
+		AppendNumber (counts, plan.usedMarked);
+	}
+
+	const GS::UniString remove = GetResString (STR_RES_REPORT, RS_PREFIX_REMOVE);
+	const short button = DGAlert (DG_WARNING, title, GetResString (STR_RES_REPORT, prompt), counts,
+		plan.addCount > 0 ? GetResString (STR_RES_REPORT, add) : remove,
+		GetResString (STR_RES_REPORT, report),
+		plan.addCount > 0 && plan.removeCount > 0 ? remove : GS::UniString ());
+	return plan.ActionForButton (button);
+}
+
+void AppendSkipped (GS::UniString& result, USize skipped)
+{
+	if (skipped > 0) {
+		result.Append ("\n");
+		result.Append (GetResString (STR_RES_REPORT, RS_PREFIX_SKIPPED));
+		AppendNumber (result, skipped);
+	}
+}
+
+} // namespace
+
 GSErrCode Do_ScanUnusedLayers (void)
 {
 	// 1. Collect all layers
 	UInt32 layerCount = 0;
 	GSErrCode err = PC_Attribute_GetNum (API_LayerID, &layerCount);
 	if (err != NoError || layerCount == 0) {
-		ShowInfoAlert (FormatSafe (GetResString (STR_RES_REPORT, RS_LAYERDEL_NOTHING)));
+		ShowInfoAlert (FormatSafe (GetResString (STR_RES_REPORT, RS_LAYER_NONE)));
 		return NoError;
 	}
 
@@ -3730,14 +3782,17 @@ GSErrCode Do_ScanUnusedLayers (void)
 	}
 
 	// 3. Find unused layers (skip index 1 = "ArchiCAD Layer")
+	PrefixPlan plan;
+	GS::Array<LayerInfo> markedLayers;
 	GS::Array<LayerInfo> unusedLayers;
 
-	for (UInt32 i = 0; i < allLayers.GetSize (); i++) {
-		if (allLayers[i].index == PC_AttrIndex (1))
-			continue;
-		GS::UInt32 li = (GS::UInt32) PC_AttrToInt (allLayers[i].index);
-		if (li >= layerUsed.GetSize () || !layerUsed[li])
-			unusedLayers.Push (allLayers[i]);
+	for (const auto& layer : allLayers) {
+		const UInt32 li = (UInt32) PC_AttrToInt (layer.index);
+		const bool unused = li != 1 && (li >= layerUsed.GetSize () || !layerUsed[li]);
+		if (plan.Record (layer.name, unused, li != 1))
+			markedLayers.Push (layer);
+		if (unused)
+			unusedLayers.Push (layer);
 	}
 
 	// 4. Build report
@@ -3753,79 +3808,66 @@ GSErrCode Do_ScanUnusedLayers (void)
 	if (unusedLayers.IsEmpty ()) {
 		report.Append ("\n");
 		report.Append (GetResString (STR_RES_REPORT, RS_LAYER_NONE));
-		ShowInfoAlert (FormatSafe (title + "\n" + report));
-		return NoError;
-	}
-
-	GS::Array<GS::UniString> previewLines;
-	GS::UniString clip;
-	const GS::UniString yesStr = GetResString (STR_RES_REPORT, RS_TBL_YES);
-	const GS::UniString noStr  = GetResString (STR_RES_REPORT, RS_TBL_NO);
-	AppendTsvRow (clip, {
-		GetResString (STR_RES_REPORT, RS_TBL_NUM),
-		GetResString (STR_RES_REPORT, RS_TBL_LAYER_NAME),
-		GetResString (STR_RES_REPORT, RS_TBL_HIDDEN),
-		GetResString (STR_RES_REPORT, RS_TBL_LOCKED)
-	});
-	for (UIndex i = 0; i < unusedLayers.GetSize (); i++) {
-		const LayerInfo& layer = unusedLayers[i];
-		if (previewLines.GetSize () < kMaxScanReportItems) {
-			GS::UniString line = layer.name;
-			if (layer.hidden)
-				line.Append (GetResString (STR_RES_REPORT, RS_LAYER_HIDDEN));
-			if (layer.locked)
-				line.Append (GetResString (STR_RES_REPORT, RS_LAYER_LOCKED));
-			previewLines.Push (line);
-		}
+	} else {
+		GS::Array<GS::UniString> previewLines;
+		GS::UniString clip;
+		const GS::UniString yesStr = GetResString (STR_RES_REPORT, RS_TBL_YES);
+		const GS::UniString noStr  = GetResString (STR_RES_REPORT, RS_TBL_NO);
 		AppendTsvRow (clip, {
-			GS::UniString::Printf ("%lu", (unsigned long) (i + 1)),
-			layer.name,
-			layer.hidden ? yesStr : noStr,
-			layer.locked ? yesStr : noStr
+			GetResString (STR_RES_REPORT, RS_TBL_NUM),
+			GetResString (STR_RES_REPORT, RS_TBL_LAYER_NAME),
+			GetResString (STR_RES_REPORT, RS_TBL_HIDDEN),
+			GetResString (STR_RES_REPORT, RS_TBL_LOCKED)
 		});
-	}
-	CopyTextToClipboard (clip);
+		for (UIndex i = 0; i < unusedLayers.GetSize (); i++) {
+			const LayerInfo& layer = unusedLayers[i];
+			if (previewLines.GetSize () < kMaxScanReportItems) {
+				GS::UniString line = layer.name;
+				if (layer.hidden)
+					line.Append (GetResString (STR_RES_REPORT, RS_LAYER_HIDDEN));
+				if (layer.locked)
+					line.Append (GetResString (STR_RES_REPORT, RS_LAYER_LOCKED));
+				previewLines.Push (line);
+			}
+			AppendTsvRow (clip, {
+				GS::UniString::Printf ("%lu", (unsigned long) (i + 1)),
+				layer.name,
+				layer.hidden ? yesStr : noStr,
+				layer.locked ? yesStr : noStr
+			});
+		}
+		CopyTextToClipboard (clip);
 
-	AppendCompactPreviewList (report, GetResString (STR_RES_REPORT, RS_LAYER_LIST), previewLines, unusedLayers.GetSize ());
-	report.Append ("\n\n");
-	report.Append (GetResString (STR_RES_REPORT, RS_SCAN_CLIPBOARD_NOTE));
+		AppendCompactPreviewList (report, GetResString (STR_RES_REPORT, RS_LAYER_LIST), previewLines, unusedLayers.GetSize ());
+		report.Append ("\n\n");
+		report.Append (GetResString (STR_RES_REPORT, RS_SCAN_CLIPBOARD_NOTE));
+	}
 	ShowInfoAlert (FormatSafe (title + "\n" + report));
 
-	// 5. Dialog: rename or just report?
-	GS::UniString dlgMsg = GetResString (STR_RES_REPORT, RS_LAYER_PROMPT_MSG);
-	GS::UniString dlgCount = GS::UniString::Printf ("\n\n(%d ", (int) unusedLayers.GetSize ());
-	dlgCount.Append (GetResString (STR_RES_REPORT, RS_LAYER_UNUSED));
-	dlgCount.TrimRight ();
-	dlgCount.Append (")");
-	dlgMsg.Append (dlgCount);
-
-	short button = DGAlert (DG_WARNING,
-							title,
-							dlgMsg,
-							GS::UniString (),
-							GetResString (STR_RES_REPORT, RS_LAYER_PROMPT_YES),
-							GetResString (STR_RES_REPORT, RS_LAYER_PROMPT_NO));
-	if (button != 1)
+	const PrefixAction action = ChoosePrefixAction (plan, title, RS_LAYER_PROMPT_MSG, RS_LAYER_PROMPT_YES, RS_LAYER_PROMPT_NO);
+	if (action == PrefixAction::Report)
 		return NoError;
 
-	// 6. Rename with _null_ prefix
+	const auto& targets = action == PrefixAction::Remove ? markedLayers : unusedLayers;
 	GS::Int32 renamedCount = 0;
-	GS::Int32 skippedCount = 0;
 	GS::Int32 failCount = 0;
 
-	for (UInt32 i = 0; i < unusedLayers.GetSize (); i++) {
-		if (unusedLayers[i].name.BeginsWith ("_null_")) {
-			skippedCount++;
+	for (const auto& layer : targets) {
+		GS::UniString newName;
+		if (!plan.MakeName (action, layer.name, API_AttrNameLen, newName))
 			continue;
-		}
 
+		// Modify the complete layer so visibility, locking and intersection group survive.
 		API_Attribute attrib = {};
 		attrib.header.typeID = API_LayerID;
-		attrib.header.index = unusedLayers[i].index;
-
-		GS::UniString newName = "_null_" + unusedLayers[i].name;
+		attrib.header.index = layer.index;
+		GS::UniString currentName;
+		attrib.header.uniStringNamePtr = &currentName;
+		if (ACAPI_Attribute_Get (&attrib) != NoError || currentName != layer.name) {
+			++failCount;
+			continue;
+		}
 		attrib.header.uniStringNamePtr = &newName;
-
 		err = ACAPI_Attribute_Modify (&attrib, nullptr);
 		if (err == NoError)
 			renamedCount++;
@@ -3836,16 +3878,14 @@ GSErrCode Do_ScanUnusedLayers (void)
 	GS::UniString result;
 	result.Append (GetResString (STR_RES_REPORT, RS_LAYERDEL_RENAMED));
 	AppendNumber (result, renamedCount);
-	if (skippedCount > 0) {
-		result.Append (GS::UniString::Printf ("\nУже с префиксом _null_: %d", (int) skippedCount));
-	}
+	AppendSkipped (result, plan.skipped);
 	if (failCount > 0) {
 		result.Append ("\n");
 		result.Append (GetResString (STR_RES_REPORT, RS_LAYERDEL_RENFAIL));
 		AppendNumber (result, failCount);
 	}
 
-	ShowInfoAlert (FormatSafe (GetResString (STR_RES_REPORT, RS_LAYERDEL_TITLE) + "\n" + result));
+	ShowInfoAlert (FormatSafe (GetResString (STR_RES_REPORT, RS_LAYERDEL_RENAME) + "\n" + result));
 	return NoError;
 }
 
@@ -3924,8 +3964,12 @@ GSErrCode Do_ScanUnusedMasterLayouts (void)
 	}
 
 	// 3. Find unused master layouts
+	PrefixPlan plan;
+	GS::Array<MasterLayoutInfo> markedMasters;
 	GS::Array<MasterLayoutInfo> unusedMasters;
 	for (UInt32 i = 0; i < allMasters.GetSize (); i++) {
+		if (plan.Record (allMasters[i].name, !masterUsed[i]))
+			markedMasters.Push (allMasters[i]);
 		if (!masterUsed[i])
 			unusedMasters.Push (allMasters[i]);
 	}
@@ -3943,72 +3987,54 @@ GSErrCode Do_ScanUnusedMasterLayouts (void)
 	if (unusedMasters.IsEmpty ()) {
 		report.Append ("\n");
 		report.Append (GetResString (STR_RES_REPORT, RS_MASTER_NONE));
-		ShowInfoAlert (FormatSafe (title + "\n" + report));
-		return NoError;
-	}
-
-	GS::Array<GS::UniString> previewLines;
-	GS::UniString clip;
-	AppendTsvRow (clip, {
-		GetResString (STR_RES_REPORT, RS_TBL_NUM),
-		GetResString (STR_RES_REPORT, RS_TBL_MASTER_NAME),
-		GetResString (STR_RES_REPORT, RS_TBL_WIDTH_MM),
-		GetResString (STR_RES_REPORT, RS_TBL_HEIGHT_MM)
-	});
-	for (UIndex i = 0; i < unusedMasters.GetSize (); i++) {
-		const MasterLayoutInfo& ml = unusedMasters[i];
-		if (previewLines.GetSize () < kMaxScanReportItems)
-			previewLines.Push (ml.name);
+	} else {
+		GS::Array<GS::UniString> previewLines;
+		GS::UniString clip;
 		AppendTsvRow (clip, {
-			GS::UniString::Printf ("%lu", (unsigned long) (i + 1)),
-			ml.name,
-			ml.hasSize ? FormatMm (ml.sizeX) : GS::UniString (),
-			ml.hasSize ? FormatMm (ml.sizeY) : GS::UniString ()
+			GetResString (STR_RES_REPORT, RS_TBL_NUM),
+			GetResString (STR_RES_REPORT, RS_TBL_MASTER_NAME),
+			GetResString (STR_RES_REPORT, RS_TBL_WIDTH_MM),
+			GetResString (STR_RES_REPORT, RS_TBL_HEIGHT_MM)
 		});
-	}
-	CopyTextToClipboard (clip);
+		for (UIndex i = 0; i < unusedMasters.GetSize (); i++) {
+			const MasterLayoutInfo& ml = unusedMasters[i];
+			if (previewLines.GetSize () < kMaxScanReportItems)
+				previewLines.Push (ml.name);
+			AppendTsvRow (clip, {
+				GS::UniString::Printf ("%lu", (unsigned long) (i + 1)),
+				ml.name,
+				ml.hasSize ? FormatMm (ml.sizeX) : GS::UniString (),
+				ml.hasSize ? FormatMm (ml.sizeY) : GS::UniString ()
+			});
+		}
+		CopyTextToClipboard (clip);
 
-	AppendCompactPreviewList (report, GetResString (STR_RES_REPORT, RS_MASTER_LIST), previewLines, unusedMasters.GetSize ());
-	report.Append ("\n\n");
-	report.Append (GetResString (STR_RES_REPORT, RS_SCAN_CLIPBOARD_NOTE));
+		AppendCompactPreviewList (report, GetResString (STR_RES_REPORT, RS_MASTER_LIST), previewLines, unusedMasters.GetSize ());
+		report.Append ("\n\n");
+		report.Append (GetResString (STR_RES_REPORT, RS_SCAN_CLIPBOARD_NOTE));
+	}
 	ShowInfoAlert (FormatSafe (title + "\n" + report));
 
-	// 5. Dialog: rename or just report?
-	GS::UniString dlgMsg = GetResString (STR_RES_REPORT, RS_MASTER_PROMPT_MSG);
-	GS::UniString dlgCount = GS::UniString::Printf ("\n\n(%d ", (int) unusedMasters.GetSize ());
-	dlgCount.Append (GetResString (STR_RES_REPORT, RS_MASTER_UNUSED));
-	dlgCount.TrimRight ();
-	dlgCount.Append (")");
-	dlgMsg.Append (dlgCount);
-
-	short button = DGAlert (DG_WARNING,
-							title,
-							dlgMsg,
-							GS::UniString (),
-							GetResString (STR_RES_REPORT, RS_MASTER_PROMPT_YES),
-							GetResString (STR_RES_REPORT, RS_MASTER_PROMPT_NO));
-	if (button != 1)
+	const PrefixAction action = ChoosePrefixAction (plan, title, RS_MASTER_PROMPT_MSG, RS_MASTER_PROMPT_YES, RS_MASTER_PROMPT_NO);
+	if (action == PrefixAction::Report)
 		return NoError;
 
-	// 6. Rename with _null_ prefix — all three stores: DB name, LayoutInfo.layoutName, Navigator uName
+	const auto& targets = action == PrefixAction::Remove ? markedMasters : unusedMasters;
 	GS::Int32 renamedCount = 0;
-	GS::Int32 skippedCount = 0;
 	GS::Int32 failCount = 0;
 	GS::UniString details; // visible details about failures
 
 	// Wrap in undoable command so ArchiCAD properly commits database & navigator changes
-	ACAPI_CallUndoableCommand ("Переименование неиспользуемых основных макетов", [&] () -> GSErrCode {
-		for (UInt32 i = 0; i < unusedMasters.GetSize (); i++) {
-			if (unusedMasters[i].name.BeginsWith ("_null_")) {
-				skippedCount++;
+	err = ACAPI_CallUndoableCommand (GetResString (STR_RES_REPORT, RS_MASTER_RENAME_TITLE), [&] () -> GSErrCode {
+		for (const auto& master : targets) {
+			const GS::UniString& oldName = master.name;
+			GS::UniString newName;
+			if (!plan.MakeName (action, oldName, API_UniLongNameLen, newName))
 				continue;
-			}
-			GS::UniString oldName = unusedMasters[i].name;
-			GS::UniString newName = GS::UniString ("_null_") + oldName;
 
 			// Fetch DB and LayoutInfo BEFORE modify (keep original UnId)
 			API_DatabaseInfo dbInfo = {};
-			dbInfo.databaseUnId = unusedMasters[i].dbId;
+			dbInfo.databaseUnId = master.dbId;
 			GSErrCode errDbGet = PC_GetDatabaseInfo (&dbInfo);
 			if (errDbGet != NoError) { failCount++; details.Append (GS::UniString::Printf ("\n%T: GetDB %d", oldName.ToPrintf (), (int) errDbGet)); continue; }
 
@@ -4025,8 +4051,8 @@ GSErrCode Do_ScanUnusedMasterLayouts (void)
 				if (layoutInfo.customData != nullptr) { delete layoutInfo.customData; layoutInfo.customData = nullptr; }
 			}
 
-			// 6b. Update Database name (char)
-			GS::snuprintf (dbInfo.name, sizeof (dbInfo.name), "%s", newName.ToCStr ().Get ());
+			// 6b. Update the Unicode database name, with the same bound as layoutName and uName.
+			GS::ucscpy (dbInfo.name, newName.ToUStr ());
 			GSErrCode errDbChg = PC_ModifyDatabase (&dbInfo);
 
 			// 6c. Update Navigator uName (uchar_t) — this is what Book shows and what restores on click
@@ -4046,8 +4072,8 @@ GSErrCode Do_ScanUnusedMasterLayouts (void)
 						GS::Array<API_NavigatorItem> children;
 						if (PC_Navigator_GetChildren (&curItem, &children) != NoError) continue;
 						for (const auto& child : children) {
-							bool guidMatch = (child.db.databaseUnId.elemSetId == unusedMasters[i].dbId.elemSetId);
-							bool nameMatch = (GS::UniString (child.uName) == oldName);
+							bool guidMatch = (child.db.databaseUnId.elemSetId == master.dbId.elemSetId);
+							bool nameMatch = child.db.databaseUnId.elemSetId == APINULLGuid && GS::UniString (child.uName) == oldName;
 							if (child.itemType == API_MasterLayoutNavItem && (guidMatch || nameMatch)) {
 								API_NavigatorItem navItem = {};
 								navItem.guid = child.guid;
@@ -4085,12 +4111,13 @@ GSErrCode Do_ScanUnusedMasterLayouts (void)
 		return NoError;
 	});
 
+	if (err != NoError)
+		return err;
+
 	GS::UniString result;
 	result.Append (GetResString (STR_RES_REPORT, RS_MASTER_RENAMED));
 	AppendNumber (result, renamedCount);
-	if (skippedCount > 0) {
-		result.Append (GS::UniString::Printf ("\nУже с префиксом _null_: %d", (int) skippedCount));
-	}
+	AppendSkipped (result, plan.skipped);
 	if (failCount > 0) {
 		result.Append ("\n");
 		result.Append (GetResString (STR_RES_REPORT, RS_MASTER_RENFAIL));
@@ -4257,6 +4284,7 @@ GSErrCode __ACENV_CALL	MenuHandler (const API_MenuParams* menuParams)
 			case 1:		return Do_DimChainWallOpenings ();
 			case 2:		return Do_WallThicknessChain ();
 			case 3:		return Do_MasonryDimensionsCurrentStory ();
+			case 4:		return Do_AssignDoorLintels ();
 			default:	break;
 		}
 	} else if (menuResID == MENU_RES_SERVICE) {

@@ -91,5 +91,6 @@ bool			PC_BuildStraightWallQuad (const API_Element& w, API_Coord outCorners[4], 
 
 void			PC_AnalyzeHostWallAbutments (const PC_HostWallFrame& hf, const GS::Array<API_Element>& allWalls,
 											 GS::Array<PC_AbutWallFace>& outFaces, double& outSideSign, double& outNWallFace);
-void			PC_CollectHostWallOpenings (const PC_HostWallFrame& hf, const PC_CurrentStoryContext& storyCtx,
+// False indicates incomplete geometry. Dimension previews may still use the collected intervals.
+bool			PC_CollectHostWallOpenings (const PC_HostWallFrame& hf, const PC_CurrentStoryContext& storyCtx,
 											GS::Array<PC_WallOpeningInterval>& outIntervals);

@@ -67,3 +67,7 @@
 'GICN' 32714 "Door lintels" {
 	"PCLintels"
 }
+
+'GICN' 32715 "Opening schedule" {
+	"PCOpeningSchedule"
+}

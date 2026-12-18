@@ -5,6 +5,7 @@
 #if defined (ServerMainVers_2800)
 #include	"ACAPI_Interface.h"
 #include	"ACAPI_Goodies.h"
+#include	"ACAPI_Environment.h"
 #endif
 #include	<cstring>
 
@@ -13,6 +14,11 @@
 // strongly typed API_AttributeIndex).
 
 #if defined (ServerMainVers_2800)
+
+inline GSErrCode PC_GetAllTools (API_ToolBoxInfo* info)
+{
+	return ACAPI_Toolbox_GetToolBoxInfo (info, true);
+}
 
 inline API_AttributeIndex	PC_AttrIndex (Int32 index)				{ return ACAPI_CreateAttributeIndex (index); }
 inline Int32				PC_AttrToInt (API_AttributeIndex index)	{ return index.ToInt32_Deprecated (); }
@@ -260,6 +266,11 @@ inline GSErrCode	PC_GetDrawingScale (double* scale)
 }
 
 #else
+
+inline GSErrCode PC_GetAllTools (API_ToolBoxInfo* info)
+{
+	return ACAPI_Environment (APIEnv_GetToolBoxInfoID, info, reinterpret_cast<void*> (GS::IntPtr (1)));
+}
 
 inline API_AttributeIndex	PC_AttrIndex (Int32 index)				{ return index; }
 inline Int32				PC_AttrToInt (API_AttributeIndex index)	{ return (Int32) index; }

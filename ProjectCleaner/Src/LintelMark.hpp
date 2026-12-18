@@ -8,30 +8,43 @@
 
 namespace PC {
 
-// All abscissas stay relative to the original wall reference line, including
-// door centres. The outside corner of a cleaned junction may lie beyond it.
+enum class LintelContact { Start, End, Crossing, Flush };
+
+// Coordinates are measured along the host wall, with n=0 at its mid-thickness.
+// Only an actual contact at the original end can extend the bearing.
 struct LintelWallEnds {
 	double start = 0.0;
 	double end;
+	double referenceLength;
+	int material;
 
-	explicit LintelWallEnds (double length) : end (length) {}
+	explicit LintelWallEnds (double length, int buildingMaterial = 0) :
+		end (length), referenceLength (length), material (buildingMaterial) {}
 
-	void IncludeOutline (double s)
+	bool SameMaterial (int other) const
 	{
-		if (!std::isfinite (s)) return;
-		if (s < start) start = s;
-		if (s > end) end = s;
+		return material > 0 && material == other;
 	}
 
-	// At an L-joint the partner can own the corner in the cleaned polygon.
-	// Use its far face only when its thickness actually spans this end.
-	void IncludeCorner (bool atStart, double faceA, double faceB)
+	void IncludeJoint (int otherMaterial, LintelContact contact, double faceA, double faceB,
+					   double nA, double nB, double halfWidth)
 	{
-		if (!std::isfinite (faceA) || !std::isfinite (faceB)) return;
+		constexpr double eps = 1e-8;
+		if (!SameMaterial (otherMaterial) || !std::isfinite (faceA) || !std::isfinite (faceB) ||
+			!std::isfinite (nA) || !std::isfinite (nB)) return;
 		if (faceA > faceB) std::swap (faceA, faceB);
-		const double joint = atStart ? start : end;
-		if (faceA > joint + 1e-8 || faceB < joint - 1e-8) return;
-		IncludeOutline (atStart ? faceA : faceB);
+		if (nA > nB) std::swap (nA, nB);
+		// At an L-joint Archicad may give the entire corner to the host.
+		// A T-joint must reach the axis; unlinked flush faces must cover the whole end.
+		const double reach = contact == LintelContact::Flush ? halfWidth :
+			(contact == LintelContact::Crossing ? 0.0 : -halfWidth);
+		if (nA > -reach + eps || nB < reach - eps) return;
+		if (contact == LintelContact::Flush && std::fabs (faceB) > eps &&
+			std::fabs (faceA - referenceLength) > eps) return;
+		if (contact != LintelContact::End && faceA < start && faceB >= -eps)
+			start = faceA;
+		if (contact != LintelContact::Start && faceA <= referenceLength + eps && faceB > end)
+			end = faceB;
 	}
 };
 
@@ -77,8 +90,89 @@ struct LintelBearing {
 
 struct LintelOpening {
 	double left, right;
-	int door; // Index in the wall's selection, or -1 for an unselected opening.
+	int door; // Index in the command's selection, or -1 for an unselected opening.
 };
+
+struct LintelRun {
+	double thickness;
+	LintelWallEnds ends;
+	std::vector<LintelOpening> openings;
+};
+
+struct LintelSegment {
+	int story;
+	double x, y;   // Physical wall midline at the reference line's start.
+	double ux, uy; // Unit vector from start to end.
+	double length;
+	LintelRun local;
+
+	// Consistent order for split walls regardless of the order of selection
+	// and the direction in which each part was drawn.
+	bool Backwards () const
+	{
+		return std::fabs (ux) < 1e-8 ? uy < 0 : ux < 0;
+	}
+
+	bool ContinuesWith (const LintelSegment& next) const
+	{
+		constexpr double tolerance = 1e-6; // metres; do not bridge a physical gap
+		if (story != next.story || !local.ends.SameMaterial (next.local.ends.material) ||
+			length <= tolerance || next.length <= tolerance ||
+			std::fabs (local.thickness - next.local.thickness) > tolerance ||
+			std::fabs (ux * next.uy - uy * next.ux) > 1e-8)
+			return false;
+		if ((ux * next.ux + uy * next.uy < 0) != (Backwards () != next.Backwards ())) return false;
+		// Compare actual midline endpoints, not outlines extended for corner bearings.
+		const double end = Backwards () ? 0 : length;
+		const double beg = next.Backwards () ? next.length : 0;
+		const double dx = (x - next.x) + ux * end - next.ux * beg;
+		const double dy = (y - next.y) + uy * end - next.uy * beg;
+		return dx * dx + dy * dy <= tolerance * tolerance;
+	}
+};
+
+inline std::vector<LintelRun> LintelRuns (const std::vector<LintelSegment>& segments)
+{
+	// Join only unambiguous end-to-end continuations. A transverse T-joint
+	// has no effect, and overlapping alternatives must not duplicate a door.
+	const size_t n = segments.size ();
+	std::vector<size_t> next (n, n), previous (n, n);
+	for (size_t i = 0; i < n; ++i) {
+		for (size_t j = 0; j < n; ++j) {
+			if (i == j || !segments[i].ContinuesWith (segments[j])) continue;
+			next[i] = next[i] == n ? j : n + 1;
+			previous[j] = previous[j] == n ? i : n + 1;
+		}
+	}
+	std::vector<LintelRun> runs;
+	for (size_t first = 0; first < n; ++first) {
+		if (previous[first] < n && next[previous[first]] == first) continue;
+		const auto& start = segments[first];
+		if (next[first] >= n || previous[next[first]] != first) {
+			runs.push_back (start.local); // Keep the original direction for an unsplit wall.
+			continue;
+		}
+		LintelRun run { start.local.thickness, LintelWallEnds (0, start.local.ends.material), {} };
+		double offset = 0;
+		for (size_t i = first; ; i = next[i]) {
+			const auto& segment = segments[i];
+			const bool reverse = segment.Backwards ();
+			const auto& ends = segment.local.ends;
+			if (i == first) run.ends.start = reverse ? segment.length - ends.end : ends.start;
+			run.ends.referenceLength = offset + segment.length;
+			run.ends.end = offset + (reverse ? segment.length - ends.start : ends.end);
+			for (const auto& op : segment.local.openings) {
+				const double left = reverse ? segment.length - op.right : op.left;
+				const double right = reverse ? segment.length - op.left : op.right;
+				run.openings.push_back ({ offset + left, offset + right, op.door });
+			}
+			if (next[i] >= n || previous[next[i]] != i) break;
+			offset += segment.length;
+		}
+		runs.push_back (std::move (run));
+	}
+	return runs;
+}
 
 struct LintelSpan {
 	std::vector<int> doors;
@@ -88,7 +182,7 @@ struct LintelSpan {
 	bool IsChain () const { return doors.size () > 2; }
 };
 
-// Each call covers one wall on one story. Sort along the wall, not by click order.
+// Each call covers one continuous wall on one story. Sort along the wall, not by click order.
 inline std::vector<LintelSpan> LintelSpans (const LintelWallEnds& ends, std::vector<LintelOpening> openings)
 {
 	std::sort (openings.begin (), openings.end (), [] (const LintelOpening& a, const LintelOpening& b) {

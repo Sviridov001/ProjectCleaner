@@ -26,9 +26,13 @@
 #include	"ProjectCleanerDimCommon.hpp"
 #include	"ProjectCleanerMasonryDims.hpp"
 #include	"ProjectCleanerLintels.hpp"
+#include	"ProjectCleanerSchedule.hpp"
 #include	"ProjectCleanerUpdater.hpp"
 #include	"ProjectCleanerVersion.h"
 #include	"ProjectCleanerPrefix.hpp"
+#include	"LayerUsage.hpp"
+#include	"LibraryBackup.hpp"
+#include	"DGFileDialog.hpp"
 #include	"DGModule.hpp"
 
 // =============================================================================
@@ -76,12 +80,13 @@
 #define RS_LIBDEL_TITLE		23	// library delete confirmation title
 #define RS_LIBDEL_COUNT		24	// "Parts to delete: "
 #define RS_LIBDEL_WARNING	25	// irreversibility + indirect usage warning
-#define RS_LIBDEL_KEEP		26	// "Delete (keep .gsm files)"
-#define RS_LIBDEL_FULL		27	// "Delete completely"
+#define RS_LIBDEL_FULL		26
+#define RS_LIBDEL_BACKUP	27
+#define RS_LIBDEL_FOLDER	28
 #define RS_LIBDEL_DELETED	29	// "Deleted parts: "
 #define RS_LIBDEL_ERRORS	30	// "Failed to delete: "
 #define RS_LIBDEL_NOTHING	31	// "Nothing to delete."
-#define RS_LIBDEL_KEPT		32	// ".gsm files kept on disk."
+#define RS_LIBDEL_SAVED		32
 #define RS_FOLDERS_DELETED	46	// "Empty folders deleted: "
 #define RS_HATCH_TITLE		47	// hatch area report title
 #define RS_HATCH_NO_SEL		48	// "No hatches selected."
@@ -210,6 +215,20 @@
 #define RS_PREFIX_REMOVE_COUNT 190
 #define RS_PREFIX_SKIPPED     191
 #define RS_PREFIX_USED_COUNT  192
+#define RS_LAYER_TOOLS        193
+#define RS_LAYER_VIEWS        194
+#define RS_LAYER_LAYOUTS      195
+#define RS_LAYER_INCOMPLETE   196
+#define RS_LAYER_ATTRIBUTES   197
+#define RS_LAYER_DEFAULTS     198
+#define RS_LAYER_NO_TOOLS     199
+#define RS_LAYER_DATABASE     200
+#define RS_LAYER_RESTORE      201
+#define RS_LAYER_OLD_MARKS    202
+#define RS_LIB_BACKUP_ERROR   203
+#define RS_LIB_BACKUP_PARTIAL 204
+#define RS_LIB_DELETE_ERROR   205
+#define RS_LIB_VERIFY_ERROR   206
 
 static const UInt32 kMaxScanReportItems = 10;
 
@@ -541,12 +560,36 @@ public:
 
 	~SavedDatabaseGuard ()
 	{
-		if (hasSaved)
-			PC_ChangeCurrentDatabase (&saved);
+		Restore ();
+	}
+
+	GSErrCode Restore ()
+	{
+		if (!hasSaved) return NoError;
+		const GSErrCode err = PC_ChangeCurrentDatabase (&saved);
+		if (err == NoError) hasSaved = false;
+		return err;
 	}
 
 	const API_DatabaseInfo&	GetSaved () const	{ return saved; }
 	bool					HasSaved () const	{ return hasSaved; }
+};
+
+struct DbGroupSpec {
+	GSErrCode			(*getDbs) (GS::Array<API_DatabaseUnId>*);
+	API_DatabaseTypeID	dbTypeID;
+	bool				isModelDb;
+};
+
+static const DbGroupSpec kDbGroups[] = {
+	{ PC_GetLayoutDatabases,			APIWind_LayoutID,				false },
+	{ PC_GetMasterLayoutDatabases,		APIWind_MasterLayoutID,			false },
+	{ PC_GetSectionDatabases,			APIWind_SectionID,				true  },
+	{ PC_GetElevationDatabases,			APIWind_ElevationID,			true  },
+	{ PC_GetInteriorElevationDatabases,	APIWind_InteriorElevationID,	true  },
+	{ PC_GetDetailDatabases,			APIWind_DetailID,				true  },
+	{ PC_GetWorksheetDatabases,			APIWind_WorksheetID,			true  },
+	{ PC_GetDocumentFrom3DDatabases,	APIWind_DocumentFrom3DID,		true  }
 };
 
 static void	CollectUsedLibIndsAcrossAllDatabases (GS::HashSet<Int32>& usedLibInds)
@@ -562,22 +605,6 @@ static void	CollectUsedLibIndsAcrossAllDatabases (GS::HashSet<Int32>& usedLibInd
 		if (PC_ChangeCurrentDatabase (&floorDb) == NoError)
 			CollectUsedLibIndsInCurrentDatabase (true, usedLibInds);
 	}
-
-	struct DbGroupSpec {
-		GSErrCode			(*getDbs) (GS::Array<API_DatabaseUnId>*);
-		API_DatabaseTypeID	dbTypeID;
-		bool				isModelDb;
-	};
-	static const DbGroupSpec kDbGroups[] = {
-		{ PC_GetLayoutDatabases,			APIWind_LayoutID,				false },
-		{ PC_GetMasterLayoutDatabases,		APIWind_MasterLayoutID,			false },
-		{ PC_GetSectionDatabases,			APIWind_SectionID,				true  },
-		{ PC_GetElevationDatabases,			APIWind_ElevationID,			true  },
-		{ PC_GetInteriorElevationDatabases,	APIWind_InteriorElevationID,	true  },
-		{ PC_GetDetailDatabases,			APIWind_DetailID,				true  },
-		{ PC_GetWorksheetDatabases,			APIWind_WorksheetID,			true  },
-		{ PC_GetDocumentFrom3DDatabases,	APIWind_DocumentFrom3DID,		true  }
-	};
 
 	for (const DbGroupSpec& spec : kDbGroups) {
 		GS::Array<API_DatabaseUnId> dbIds;
@@ -976,6 +1003,34 @@ static GSErrCode	ScanUnusedEmbeddedLibParts (UIndex* totalParts,
 	return NoError;
 }
 
+static bool BackupEmbeddedParts (const GS::Array<IO::Location>& locations, GS::UniString& backupPath)
+{
+	DG::FileDialog dialog (DG::FileDialog::OpenFolder);
+	dialog.SetTitle (GetResString (STR_RES_REPORT, RS_LIBDEL_FOLDER));
+	if (!dialog.Invoke ()) return false;
+
+	const IO::Location parent = dialog.GetSelectedLocation ();
+	IO::Location root;
+	bool found = false;
+	PC::LibraryBackup::Result backup;
+	if (GetEmbeddedLibraryLocation (&root, &found) != NoError || !found ||
+		!PC::LibraryBackup::Create (root, parent, locations, backup)) {
+		GS::UniString message = GetResString (STR_RES_REPORT, RS_LIB_BACKUP_ERROR);
+		if (backup.failedIndex < locations.GetSize ())
+			message.Append ("\n" + GetEmbeddedRelPath (root, locations[backup.failedIndex]));
+		if (!backup.folder.IsEmpty ()) {
+			message.Append (GetResString (STR_RES_REPORT, RS_LIB_BACKUP_PARTIAL));
+			message.Append (backup.folder.ToDisplayText ());
+		} else {
+			message.Append ("\n" + parent.ToDisplayText ());
+		}
+		ShowInfoAlert (FormatSafe (message));
+		return false;
+	}
+	backupPath = backup.folder.ToDisplayText ();
+	return true;
+}
+
 GSErrCode Do_ScanDeleteEmbeddedLibrary (void)
 {
 	UIndex totalParts = 0;
@@ -1050,35 +1105,51 @@ GSErrCode Do_ScanDeleteEmbeddedLibrary (void)
 							confirmTitle,
 							confirmText,
 							GS::UniString (),
-							GetResString (STR_RES_REPORT, RS_LIBDEL_KEEP),
-							GetResString (STR_RES_REPORT, RS_LIBDEL_FULL),
-							GetResString (STR_RES_REPORT, RS_CANCEL_BUTTON));
-	if (button != 1 && button != 2)
-		return NoError;
-
-	bool keepGSM = (button == 2);
-	bool silentMode = true;
+							GetResString (STR_RES_REPORT, RS_LIBDEL_BACKUP),
+							GetResString (STR_RES_REPORT, RS_CANCEL_BUTTON),
+							GetResString (STR_RES_REPORT, RS_LIBDEL_FULL));
+	const auto action = PC::LibraryBackup::FromButton (button);
+	if (action == PC::LibraryBackup::Action::Cancel) return NoError;
 
 	GS::Array<IO::Location> locations;
 	for (const EmbeddedLibPartInfo& part : unusedParts) {
 		locations.Push (part.location);
 	}
 
-	err = PC_DeleteEmbeddedLibItems (&locations, keepGSM, silentMode);
+	GS::UniString backupPath;
+	if (action == PC::LibraryBackup::Action::Backup && !BackupEmbeddedParts (locations, backupPath))
+		return NoError;
 
-	// Verification scan
-	UIndex totalPartsAfter = 0;
-	UIndex totalEmbeddedAfter = 0;
-	GS::Array<EmbeddedLibPartInfo> unusedPartsAfter;
-	bool hasEmbeddedAfter = false;
-	ScanUnusedEmbeddedLibParts (&totalPartsAfter, &totalEmbeddedAfter, &unusedPartsAfter, &hasEmbeddedAfter);
-
-	UInt32 requestedCount = unusedParts.GetSize ();
-	UInt32 remainingCount = unusedPartsAfter.GetSize ();
-	UInt32 deleted = (requestedCount > remainingCount) ? (requestedCount - remainingCount) : 0;
-	UInt32 failed = requestedCount - deleted;
-
+	// Both actions remove the embedded files. Any requested backup is already external and verified.
+	err = PC_DeleteEmbeddedLibItems (&locations, false, true);
 	GS::UniString result;
+	if (!backupPath.IsEmpty ()) {
+		result.Append (GetResString (STR_RES_REPORT, RS_LIBDEL_SAVED));
+		result.Append (backupPath);
+		result.Append ("\n\n");
+	}
+	if (err != NoError) {
+		result.Append (GetResString (STR_RES_REPORT, RS_LIB_DELETE_ERROR));
+		result.Append (GS::UniString::Printf ("%d", (int) err));
+		ShowInfoAlert (FormatSafe (confirmTitle + "\n" + result));
+		return NoError;
+	}
+
+	// Compare the actual requested paths, not the change in the count of unused parts.
+	UIndex totalPartsAfter = 0;
+	GS::Array<EmbeddedLibPartInfo> partsAfter;
+	bool hasEmbeddedAfter = false;
+	if (CollectEmbeddedLibParts (&partsAfter, &totalPartsAfter, &hasEmbeddedAfter) != NoError || !hasEmbeddedAfter) {
+		result.Append (GetResString (STR_RES_REPORT, RS_LIB_VERIFY_ERROR));
+		ShowInfoAlert (FormatSafe (confirmTitle + "\n" + result));
+		return NoError;
+	}
+	GS::HashSet<IO::Location> remaining;
+	for (const auto& part : partsAfter) remaining.Add (part.location);
+	UInt32 failed = 0;
+	for (const auto& location : locations)
+		if (remaining.Contains (location)) ++failed;
+	const UInt32 deleted = locations.GetSize () - failed;
 	if (deleted > 0) {
 		result.Append (GetResString (STR_RES_REPORT, RS_LIBDEL_DELETED));
 		AppendNumber (result, deleted);
@@ -1106,10 +1177,6 @@ GSErrCode Do_ScanDeleteEmbeddedLibrary (void)
 		}
 	}
 
-	if (keepGSM && deleted > 0) {
-		result.Append ("\n");
-		result.Append (GetResString (STR_RES_REPORT, RS_LIBDEL_KEPT));
-	}
 	ShowInfoAlert (FormatSafe (confirmTitle + "\n" + result));
 	return NoError;
 }
@@ -3700,110 +3767,263 @@ void AppendSkipped (GS::UniString& result, USize skipped)
 	}
 }
 
+using PC::LayerSource;
+using PC::LayerUsage;
+
+void MarkLayerReferences (LayerUsage& usage, const API_Elem_Head& head, LayerSource source)
+{
+	usage.Mark (PC_AttrToInt (head.layer), source);
+	usage.Mark (PC_AttrToInt (head.rgr_layer), source);
+}
+
+bool LayerScanError (Int32 stage, GSErrCode error, const GS::UniString& detail = GS::EmptyUniString)
+{
+	GS::UniString message = GetResString (STR_RES_REPORT, RS_LAYER_INCOMPLETE);
+	message.Append ("\n");
+	message.Append (GetResString (STR_RES_REPORT, stage));
+	if (!detail.IsEmpty ()) {
+		message.Append (" - ");
+		message.Append (detail);
+	}
+	message.Append (GS::UniString::Printf (" (%d)", static_cast<int> (error)));
+	ShowInfoAlert (FormatSafe (message));
+	return false;
+}
+
+// Never dispatch GetDefaults to external classes (including the analytical model).
+// Placed elements of every class are still covered by the database header scan.
+constexpr bool SupportsLayerDefaults (API_ElemTypeID id, API_ElemVariationID variation = APIVarId_Generic)
+{
+	if (variation != APIVarId_Generic) {
+		return (id == API_ObjectID && (variation == APIVarId_GridElement || variation == APIVarId_Object)) ||
+			   (id == API_LampID && variation == APIVarId_Light);
+	}
+	switch (id) {
+		case API_WallID: case API_ColumnID: case API_BeamID: case API_SlabID: case API_RoofID:
+		case API_MeshID: case API_ShellID: case API_MorphID: case API_CurtainWallID:
+		case API_StairID: case API_RailingID: case API_ObjectID: case API_LampID: case API_ZoneID:
+		case API_DimensionID: case API_RadialDimensionID: case API_LevelDimensionID: case API_AngleDimensionID:
+		case API_TextID: case API_LabelID: case API_HatchID: case API_LineID: case API_PolyLineID:
+		case API_ArcID: case API_CircleID: case API_SplineID: case API_HotspotID:
+		case API_CutPlaneID: case API_ElevationID: case API_InteriorElevationID: case API_DetailID:
+		case API_WorksheetID: case API_ChangeMarkerID: case API_DrawingID: case API_PictureID:
+			return true;
+		default:
+			return false;
+	}
+}
+
+static_assert (!SupportsLayerDefaults (API_ExternalElemID) && !SupportsLayerDefaults (API_ZombieElemID) &&
+	!SupportsLayerDefaults (API_DoorID) && !SupportsLayerDefaults (API_OpeningID) &&
+	!SupportsLayerDefaults (API_ObjectID, APIVarId_WallEnd) && !SupportsLayerDefaults (API_SectElemID),
+	"External, hosted and internal elements must not receive tool default requests");
+static_assert (SupportsLayerDefaults (API_WallID) && SupportsLayerDefaults (API_DrawingID) &&
+	SupportsLayerDefaults (API_ObjectID, APIVarId_GridElement) && SupportsLayerDefaults (API_ZoneID),
+	"Keep standard layer-bearing tools in the layer scan");
+
+bool HasToolMarker (API_ElemTypeID id)
+{
+	return id == API_CutPlaneID || id == API_ElevationID || id == API_InteriorElevationID ||
+		id == API_ChangeMarkerID || id == API_DetailID || id == API_WorksheetID;
+}
+
+GSErrCode CollectToolLayer (const API_ElemType& type, LayerUsage& usage)
+{
+	API_Element element = {};
+	element.header.type = type;
+	const auto id = type.typeID;
+	if (HasToolMarker (id)) {
+		API_SubElement markers[3] = {};
+		const UInt32 count = id == API_InteriorElevationID ? 3 : (id == API_CutPlaneID || id == API_ElevationID ? 2 : 1);
+		markers[0].subType = APISubElement_MainMarker;
+		markers[1].subType = APISubElement_SHMarker;
+		markers[2].subType = APISubElement_CommonMarker;
+		const auto err = ACAPI_Element_GetDefaultsExt (&element, nullptr, count, markers);
+		for (UInt32 i = 0; i < count; ++i) {
+			if (err == NoError) MarkLayerReferences (usage, markers[i].subElem.header, LayerSource::Tool);
+			ACAPI_DisposeElemMemoHdls (&markers[i].memo);
+		}
+		if (err == NoError) {
+			MarkLayerReferences (usage, element.header, LayerSource::Tool);
+			return NoError;
+		}
+		// A marker library part may be missing while the tool itself is available.
+		element = {};
+		element.header.type = type;
+	}
+	const auto err = ACAPI_Element_GetDefaults (&element, nullptr);
+	if (err == NoError) MarkLayerReferences (usage, element.header, LayerSource::Tool);
+	return err;
+}
+
+bool CollectToolLayers (LayerUsage& usage)
+{
+	API_ToolBoxInfo toolbox = {};
+	const auto err = PC_GetAllTools (&toolbox);
+	GS::Array<API_ElemType> types;
+	if (err == NoError && toolbox.data != nullptr && *toolbox.data != nullptr) {
+		for (Int32 i = 0; i < toolbox.nTools; ++i) {
+			const auto& tool = (*toolbox.data)[i].type;
+			if (tool.classID != APINULLGuid || !SupportsLayerDefaults (tool.typeID, tool.variationID)) continue;
+			const API_ElemType type (tool.typeID, tool.variationID);
+			if (!types.Contains (type)) types.Push (type);
+		}
+	}
+	BMKillHandle (reinterpret_cast<GSHandle*> (&toolbox.data));
+	if (err != NoError) return LayerScanError (RS_LAYER_DEFAULTS, err);
+	if (types.IsEmpty ()) return LayerScanError (RS_LAYER_NO_TOOLS, APIERR_GENERAL);
+
+	for (const auto& type : types) {
+		const auto defaultsErr = CollectToolLayer (type, usage);
+		if (defaultsErr != NoError && defaultsErr != APIERR_BADID && defaultsErr != APIERR_REFUSEDCMD)
+			return LayerScanError (RS_LAYER_DEFAULTS, defaultsErr, GS::UniString::Printf ("%d", (int) type.typeID));
+	}
+	return true;
+}
+
+GSErrCode CollectCurrentDatabaseLayers (LayerUsage& usage, LayerSource source)
+{
+	// All element types, including drawings, markers and third-party elements.
+	// No floor, visibility, renovation or editability filters.
+	GS::Array<API_Guid> elements;
+	auto err = ACAPI_Element_GetElemList (API_ZombieElemID, &elements, APIFilt_None);
+	if (err != NoError) return err;
+	for (const auto& guid : elements) {
+		API_Elem_Head head = {};
+		head.guid = guid;
+		err = ACAPI_Element_GetHeader (&head);
+		if (err != NoError) {
+			// A referenced element can belong to a different database, e.g. a master layout.
+			API_Element element = {};
+#if defined (ServerMainVers_2800)
+			err = ACAPI_Element_GetElementFromAnywhere (&guid, &element);
+#else
+			API_Guid id = guid;
+			err = ACAPI_Database (APIDb_GetElementFromAnywhereID, &id, &element);
+#endif
+			if (err != NoError) return err;
+			head = element.header;
+		}
+		MarkLayerReferences (usage, head, source);
+	}
+	return NoError;
+}
+
+bool CollectProjectLayers (LayerUsage& usage)
+{
+	SavedDatabaseGuard guard;
+	if (!guard.HasSaved ()) return LayerScanError (RS_LAYER_DATABASE, APIERR_BADDATABASE);
+	if (guard.GetSaved ().typeID != APIWind_FloorPlanID) {
+		API_DatabaseInfo plan = {};
+		plan.typeID = APIWind_FloorPlanID;
+		const auto err = PC_ChangeCurrentDatabase (&plan);
+		if (err != NoError) return LayerScanError (RS_LAYER_DATABASE, err);
+	}
+	if (!CollectToolLayers (usage)) return false;
+	auto err = CollectCurrentDatabaseLayers (usage, LayerSource::Plan);
+	if (err != NoError) return LayerScanError (RS_LAYER_DATABASE, err);
+
+	for (const auto& group : kDbGroups) {
+		GS::Array<API_DatabaseUnId> ids;
+		err = group.getDbs (&ids);
+		if (err != NoError)
+			return LayerScanError (RS_LAYER_DATABASE, err, GS::UniString::Printf ("%d", (int) group.dbTypeID));
+		const bool layout = group.dbTypeID == APIWind_LayoutID || group.dbTypeID == APIWind_MasterLayoutID;
+		for (const auto& id : ids) {
+			API_DatabaseInfo db = {};
+			db.databaseUnId = id;
+			db.typeID = group.dbTypeID;
+			err = PC_ChangeCurrentDatabase (&db);
+			if (err == NoError)
+				err = CollectCurrentDatabaseLayers (usage, layout ? LayerSource::Layout : LayerSource::OtherView);
+			if (err != NoError) {
+				PC_GetDatabaseInfo (&db);
+				return LayerScanError (RS_LAYER_DATABASE, err, GS::UniString (db.name));
+			}
+		}
+	}
+	err = guard.Restore ();
+	if (err != NoError) return LayerScanError (RS_LAYER_RESTORE, err);
+	return true;
+}
+
 } // namespace
 
 GSErrCode Do_ScanUnusedLayers (void)
 {
-	// 1. Collect all layers
-	UInt32 layerCount = 0;
-	GSErrCode err = PC_Attribute_GetNum (API_LayerID, &layerCount);
-	if (err != NoError || layerCount == 0) {
-		ShowInfoAlert (FormatSafe (GetResString (STR_RES_REPORT, RS_LAYER_NONE)));
-		return NoError;
-	}
-
 	struct LayerInfo {
 		API_AttributeIndex index;
 		GS::UniString name;
 		bool hidden;
 		bool locked;
+		bool xref;
 	};
+
+	GS::Array<API_AttributeIndex> indices;
+#if defined (ServerMainVers_2800)
+	GS::Array<API_Attribute> layers;
+	GSErrCode err = ACAPI_Attribute_GetAttributesByType (API_LayerID, layers);
+	for (const auto& layer : layers) indices.Push (layer.header.index);
+#else
+	UInt32 layerCount = 0;
+	GSErrCode err = PC_Attribute_GetNum (API_LayerID, &layerCount);
+	for (UInt32 i = 1; i <= layerCount; ++i) indices.Push (PC_AttrIndex (static_cast<Int32> (i)));
+#endif
+	if (err != NoError || indices.IsEmpty ()) {
+		LayerScanError (RS_LAYER_ATTRIBUTES, err != NoError ? err : APIERR_GENERAL);
+		return NoError;
+	}
 
 	GS::Array<LayerInfo> allLayers;
-
-	for (Int32 i = 1; i <= (Int32) layerCount; i++) {
+	for (const auto& index : indices) {
 		API_Attribute attrib = {};
 		attrib.header.typeID = API_LayerID;
-		attrib.header.index = PC_AttrIndex (i);
+		attrib.header.index = index;
 		GS::UniString uniName;
 		attrib.header.uniStringNamePtr = &uniName;
-
 		err = ACAPI_Attribute_Get (&attrib);
-		if (err == APIERR_DELETED)
-			continue;
-		if (err != NoError)
-			continue;
-
-		LayerInfo info;
-		info.index = PC_AttrIndex (i);
-		info.name = uniName;
-		info.hidden = (attrib.header.flags & APILay_Hidden) != 0;
-		info.locked = (attrib.header.flags & APILay_Locked) != 0;
-		allLayers.Push (info);
-	}
-
-	// 2. Collect used layer indices from all elements
-	GS::Array<bool> layerUsed;
-	for (UInt32 i = 0; i <= layerCount; i++)
-		layerUsed.Push (false);
-
-	const API_ElemTypeID types[] = {
-		API_WallID, API_ColumnID, API_BeamID, API_WindowID, API_DoorID,
-		API_ObjectID, API_LampID, API_SlabID, API_RoofID, API_MeshID,
-		API_DimensionID, API_RadialDimensionID, API_LevelDimensionID,
-		API_AngleDimensionID, API_TextID, API_LabelID, API_ZoneID,
-		API_HatchID, API_LineID, API_PolyLineID, API_ArcID, API_CircleID,
-		API_SplineID, API_HotspotID, API_CutPlaneID, API_CameraID,
-		API_CamSetID, API_SectElemID, API_DrawingID, API_PictureID,
-		API_HotlinkID, API_CurtainWallID, API_ShellID, API_SkylightID,
-		API_MorphID, API_ChangeMarkerID, API_StairID, API_RailingID,
-		API_BeamSegmentID, API_ColumnSegmentID, API_OpeningID
-	};
-
-	GS::Int32 usedCount = 0;
-	for (const auto& typeID : types) {
-		GS::Array<API_Guid> elemList;
-		err = ACAPI_Element_GetElemList (API_ElemType (typeID), &elemList);
-		if (err != NoError)
-			continue;
-
-		for (const auto& guid : elemList) {
-			API_Element element = {};
-			element.header.guid = guid;
-			err = ACAPI_Element_Get (&element);
-			if (err == NoError) {
-				GS::UInt32 li = (GS::UInt32) PC_AttrToInt (element.header.layer);
-				if (li > 0 && li < layerUsed.GetSize ()) {
-					layerUsed[li] = true;
-					usedCount++;
-				}
-			}
+		if (err == APIERR_DELETED) continue;
+		if (err != NoError) {
+			LayerScanError (RS_LAYER_ATTRIBUTES, err);
+			return NoError;
 		}
+		const auto flags = attrib.header.flags;
+		allLayers.Push (LayerInfo { index, uniName, (flags & APILay_Hidden) != 0,
+			(flags & APILay_Locked) != 0, (flags & APILay_Xref) != 0 });
 	}
 
-	// 3. Find unused layers (skip index 1 = "ArchiCAD Layer")
+	LayerUsage usage;
+	if (!CollectProjectLayers (usage)) return NoError;
+
 	PrefixPlan plan;
 	GS::Array<LayerInfo> markedLayers;
 	GS::Array<LayerInfo> unusedLayers;
-
 	for (const auto& layer : allLayers) {
-		const UInt32 li = (UInt32) PC_AttrToInt (layer.index);
-		const bool unused = li != 1 && (li >= layerUsed.GetSize () || !layerUsed[li]);
-		if (plan.Record (layer.name, unused, li != 1))
+		const Int32 li = PC_AttrToInt (layer.index);
+		const bool unused = usage.IsUnused (li, layer.xref);
+		if (plan.Record (layer.name, unused, LayerUsage::CanRename (li, layer.xref)))
 			markedLayers.Push (layer);
-		if (unused)
-			unusedLayers.Push (layer);
+		if (unused) unusedLayers.Push (layer);
 	}
 
-	// 4. Build report
 	GS::UniString title = GetResString (STR_RES_REPORT, RS_LAYER_TITLE);
 	GS::UniString report;
 
 	report.Append (GetResString (STR_RES_REPORT, RS_LAYER_TOTAL));
 	AppendNumber (report, allLayers.GetSize ());
+	report.Append (GetResString (STR_RES_REPORT, RS_LAYER_TOOLS));
+	AppendNumber (report, usage.Count (LayerSource::Tool));
+	report.Append (GetResString (STR_RES_REPORT, RS_LAYER_VIEWS));
+	AppendNumber (report, usage.Count (LayerSource::OtherView));
+	report.Append (GetResString (STR_RES_REPORT, RS_LAYER_LAYOUTS));
+	AppendNumber (report, usage.Count (LayerSource::Layout));
 	report.Append ("\n");
 	report.Append (GetResString (STR_RES_REPORT, RS_LAYER_UNUSED));
 	AppendNumber (report, unusedLayers.GetSize ());
+	if (plan.usedMarked > 0) {
+		report.Append (GetResString (STR_RES_REPORT, RS_LAYER_OLD_MARKS));
+		AppendNumber (report, plan.usedMarked);
+	}
 
 	if (unusedLayers.IsEmpty ()) {
 		report.Append ("\n");
@@ -3863,7 +4083,7 @@ GSErrCode Do_ScanUnusedLayers (void)
 		attrib.header.index = layer.index;
 		GS::UniString currentName;
 		attrib.header.uniStringNamePtr = &currentName;
-		if (ACAPI_Attribute_Get (&attrib) != NoError || currentName != layer.name) {
+		if (ACAPI_Attribute_Get (&attrib) != NoError || currentName != layer.name || (attrib.header.flags & APILay_Xref) != 0) {
 			++failCount;
 			continue;
 		}
@@ -4285,6 +4505,7 @@ GSErrCode __ACENV_CALL	MenuHandler (const API_MenuParams* menuParams)
 			case 2:		return Do_WallThicknessChain ();
 			case 3:		return Do_MasonryDimensionsCurrentStory ();
 			case 4:		return Do_AssignDoorLintels ();
+			case 5:		return Do_CreateOpeningSchedule ();
 			default:	break;
 		}
 	} else if (menuResID == MENU_RES_SERVICE) {

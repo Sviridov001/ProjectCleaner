@@ -63,7 +63,7 @@ GS::UniString	PC_FormatSafe (const GS::UniString& text);
 GS::UniString	PC_SanitizeTsvCell (const GS::UniString& value);
 void			PC_AppendTsvRow (GS::UniString& target, const GS::Array<GS::UniString>& cells);
 GS::UniString	PC_FormatMm (double val);
-void			PC_CopyTextToClipboard (const GS::UniString& text);
+bool			PC_CopyTextToClipboard (const GS::UniString& text);
 void			PC_ShowInfoAlert (const GS::UniString& text);
 
 PC_CurrentStoryContext PC_GetCurrentStoryContext (void);

@@ -27,7 +27,8 @@ private:
 		BtnWallChain		= 11,
 		BtnMasonryDims		= 12,
 		BtnLintels			= 13,
-		BtnAbout			= 14
+		BtnSchedule			= 14,
+		BtnAbout			= 15
 	};
 
 	DG::IconButton	btnScanDeleteViews;
@@ -43,6 +44,7 @@ private:
 	DG::IconButton	btnWallChain;
 	DG::IconButton	btnMasonryDims;
 	DG::IconButton	btnLintels;
+	DG::IconButton	btnSchedule;
 	DG::IconButton	btnAbout;
 
 	// Thin lines between the button groups (same grouping as the add-on menu)

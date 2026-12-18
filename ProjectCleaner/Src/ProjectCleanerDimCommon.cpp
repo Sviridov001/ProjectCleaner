@@ -52,22 +52,29 @@ GS::UniString PC_FormatMm (double val)
 	return GS::UniString::Printf ("%.1f", val);
 }
 
-void PC_CopyTextToClipboard (const GS::UniString& text)
+bool PC_CopyTextToClipboard (const GS::UniString& text)
 {
-	if (!OpenClipboard (nullptr))
-		return;
-	EmptyClipboard ();
-	Int32 len = text.GetLength ();
+	const USize len = text.GetLength ();
 	HGLOBAL hMem = GlobalAlloc (GMEM_MOVEABLE, (len + 1) * sizeof (wchar_t));
-	if (hMem != nullptr) {
-		wchar_t* pMem = (wchar_t*) GlobalLock (hMem);
-		for (Int32 i = 0; i < len; i++)
-			pMem[i] = text[i];
-		pMem[len] = 0;
-		GlobalUnlock (hMem);
-		SetClipboardData (CF_UNICODETEXT, hMem);
+	if (hMem == nullptr)
+		return false;
+	wchar_t* pMem = static_cast<wchar_t*> (GlobalLock (hMem));
+	if (pMem == nullptr) {
+		GlobalFree (hMem);
+		return false;
 	}
+	for (UIndex i = 0; i < len; ++i)
+		pMem[i] = text[i];
+	pMem[len] = 0;
+	GlobalUnlock (hMem);
+	if (!OpenClipboard (GetActiveWindow ())) {
+		GlobalFree (hMem);
+		return false;
+	}
+	const bool copied = EmptyClipboard () && SetClipboardData (CF_UNICODETEXT, hMem) != nullptr;
 	CloseClipboard ();
+	if (!copied) GlobalFree (hMem);
+	return copied;
 }
 
 void PC_ShowInfoAlert (const GS::UniString& text)

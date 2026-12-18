@@ -2,6 +2,7 @@
 #include "ProjectCleanerCompat.hpp"
 #include "ProjectCleanerMasonryDims.hpp"
 #include "ProjectCleanerLintels.hpp"
+#include "ProjectCleanerSchedule.hpp"
 #include "DGApplication.hpp"
 
 // Forward declarations from ProjectCleaner.cpp
@@ -22,21 +23,21 @@ extern GSErrCode Do_About (void);
 
 // Icon button geometry: 32x32 buttons, 2 px inside a group and 12 px between
 // groups. The groups follow the add-on menu topics:
-//   cleanup (4) | analysis (3) | create (2) | dimensions (4) | service (1)
-static const short kBtnCount = 14;
+//   cleanup (4) | analysis (3) | create (2) | dimensions (5) | service (1)
+static const short kBtnCount = 15;
 static const short kBtnStep  = 34;
 static const short kGroupGap = 12;
-static const short kHorizWidth  = 522;
+static const short kHorizWidth  = 556;
 static const short kHorizHeight = 34;
 static const short kVertWidth   = 48;
-static const short kVertHeight  = 526;
-static const short kHorizX[kBtnCount] = { 4, 38, 72, 106, 150, 184, 218, 262, 296, 340, 374, 408, 442, 486 };
-static const short kVertY[kBtnCount]  = { 2, 36, 70, 104, 150, 184, 218, 264, 298, 344, 378, 412, 446, 492 };
+static const short kVertHeight  = 560;
+static const short kHorizX[kBtnCount] = { 4, 38, 72, 106, 150, 184, 218, 262, 296, 340, 374, 408, 442, 476, 520 };
+static const short kVertY[kBtnCount]  = { 2, 36, 70, 104, 150, 184, 218, 264, 298, 344, 378, 412, 446, 480, 526 };
 
 // Vertical separator lines between the groups (same offsets as kHorizX/kVertY)
 static const short kSepCount = 4;
-static const short kHorizSepX[kSepCount] = { 143, 255, 333, 479 };
-static const short kVertSepY[kSepCount]  = { 143, 257, 337, 485 };
+static const short kHorizSepX[kSepCount] = { 143, 255, 333, 513 };
+static const short kVertSepY[kSepCount]  = { 143, 257, 337, 519 };
 
 // {6B1E4A72-3C58-4D9E-9F27-08B5A1C6D3E4}
 static const GS::Guid s_PaletteGuid ("6B1E4A72-3C58-4D9E-9F27-08B5A1C6D3E4");
@@ -108,11 +109,12 @@ ProjectCleanerPalette::ProjectCleanerPalette ():
 	btnWallChain		(GetReference (), BtnWallChain),
 	btnMasonryDims		(GetReference (), BtnMasonryDims),
 	btnLintels			(GetReference (), BtnLintels),
+	btnSchedule			(GetReference (), BtnSchedule),
 	btnAbout			(GetReference (), BtnAbout),
-	sepGroup1			(GetReference (), 15),
-	sepGroup2			(GetReference (), 16),
-	sepGroup3			(GetReference (), 17),
-	sepGroup4			(GetReference (), 18)
+	sepGroup1			(GetReference (), 16),
+	sepGroup2			(GetReference (), 17),
+	sepGroup3			(GetReference (), 18),
+	sepGroup4			(GetReference (), 19)
 {
 	this->Attach (*this);
 	AttachToAllItems (*this);
@@ -142,7 +144,7 @@ void ProjectCleanerPalette::ApplyDockLayout (bool horizontal)
 	DG::IconButton* buttons[kBtnCount] = {
 		&btnScanDeleteViews, &btnScanDeleteLibrary, &btnScanLayers, &btnMasterLayouts,
 		&btnHatchArea, &btnLineLength, &btnWallVolume, &btnCreateZones, &btnCreateSlabs,
-		&btnDimChain, &btnWallChain, &btnMasonryDims, &btnLintels, &btnAbout
+		&btnDimChain, &btnWallChain, &btnMasonryDims, &btnLintels, &btnSchedule, &btnAbout
 	};
 
 	DG::Separator* seps[kSepCount] = {
@@ -233,6 +235,8 @@ void ProjectCleanerPalette::ItemToolTipRequested (const DG::ItemHelpEvent& ev, G
 		index = 12;
 	else if (item == &btnLintels)
 		index = BtnLintels;
+	else if (item == &btnSchedule)
+		index = BtnSchedule;
 	else if (item == &btnAbout)
 		index = BtnAbout;
 
@@ -275,6 +279,8 @@ void ProjectCleanerPalette::PanelToolTipRequested (const DG::PanelHelpEvent& ev,
 		index = 12;
 	else if (item == &btnLintels)
 		index = BtnLintels;
+	else if (item == &btnSchedule)
+		index = BtnSchedule;
 	else if (item == &btnAbout)
 		index = BtnAbout;
 
@@ -350,6 +356,7 @@ void ProjectCleanerPalette::UpdateButtonStates ()
 	btnLineLength.SetStatus (measure);
 	btnWallVolume.SetStatus (IsPlanOr3DActive ());
 	btnLintels.SetStatus (IsPlanOr3DActive ());
+	btnSchedule.SetStatus (true);
 	btnAbout.SetStatus (true);
 }
 
@@ -378,6 +385,10 @@ void ProjectCleanerPalette::ButtonClicked (const DG::ButtonClickEvent& ev)
 
 	if (ev.GetSource () == &btnLintels) {
 		Do_AssignDoorLintels ();
+		return;
+	}
+	if (ev.GetSource () == &btnSchedule) {
+		Do_CreateOpeningSchedule ();
 		return;
 	}
 

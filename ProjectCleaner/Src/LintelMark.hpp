@@ -17,30 +17,54 @@ struct LintelWallEnds {
 	double end;
 	double referenceLength;
 	int material;
+	double outlineStart = 0.0, outlineEnd;
+
+	static constexpr double JointTolerance () { return 1e-6; } // 0.001 mm
 
 	explicit LintelWallEnds (double length, int buildingMaterial = 0) :
-		end (length), referenceLength (length), material (buildingMaterial) {}
+		end (length), referenceLength (length), material (buildingMaterial), outlineEnd (length) {}
 
 	bool SameMaterial (int other) const
 	{
 		return material > 0 && material == other;
 	}
 
+	// A corner can be reported as a crossing. Compare reference endpoints
+	// in the host's reference frame, before shifting to its physical midline.
+	LintelContact ResolveContact (LintelContact kind, double s, double n) const
+	{
+		if (kind == LintelContact::Start || kind == LintelContact::End || std::fabs (n) > JointTolerance ())
+			return kind;
+		if (std::fabs (s) <= JointTolerance ()) return LintelContact::Start;
+		if (std::fabs (s - referenceLength) <= JointTolerance ()) return LintelContact::End;
+		return kind;
+	}
+
+	void ObserveOutline (double s)
+	{
+		if (!std::isfinite (s)) return;
+		outlineStart = (std::min) (outlineStart, s);
+		outlineEnd = (std::max) (outlineEnd, s);
+	}
+
 	void IncludeJoint (int otherMaterial, LintelContact contact, double faceA, double faceB,
 					   double nA, double nB, double halfWidth)
 	{
-		constexpr double eps = 1e-8;
+		constexpr double eps = JointTolerance ();
 		if (!SameMaterial (otherMaterial) || !std::isfinite (faceA) || !std::isfinite (faceB) ||
 			!std::isfinite (nA) || !std::isfinite (nB)) return;
 		if (faceA > faceB) std::swap (faceA, faceB);
 		if (nA > nB) std::swap (nA, nB);
-		// At an L-joint Archicad may give the entire corner to the host.
-		// A T-joint must reach the axis; unlinked flush faces must cover the whole end.
+		if (nA > halfWidth + eps || nB < -halfWidth - eps) return;
+		// A shared endpoint can terminate at the inside face. For a side
+		// contact that falls short of the usual reach, require confirmation
+		// from BOTH the cleaned host contour and the same-material return.
 		const double reach = contact == LintelContact::Flush ? halfWidth :
 			(contact == LintelContact::Crossing ? 0.0 : -halfWidth);
-		if (nA > -reach + eps || nB < reach - eps) return;
-		if (contact == LintelContact::Flush && std::fabs (faceB) > eps &&
-			std::fabs (faceA - referenceLength) > eps) return;
+		if (nA > -reach + eps || nB < reach - eps) {
+			faceA = (std::max) (faceA, outlineStart);
+			faceB = (std::min) (faceB, outlineEnd);
+		}
 		if (contact != LintelContact::End && faceA < start && faceB >= -eps)
 			start = faceA;
 		if (contact != LintelContact::Start && faceA <= referenceLength + eps && faceB > end)
@@ -48,22 +72,76 @@ struct LintelWallEnds {
 	}
 };
 
-// All geometry is in metres. Only the displayed dimensions are rounded.
+// A parallel wall can support the lintel without being eligible for a shared
+// mark. Project its faces onto the host midline frame, and measure only the
+// solid length from the touching end to the first opening.
+struct LintelContinuation {
+	bool atStart = false;
+	bool fromBeg = false;
+	double jointS = 0.0;
+	double length = 0.0;
+	double solid = 0.0;
+
+	bool Init (const LintelWallEnds& host, int material, double sBeg, double sEnd,
+			   double nA, double nB, double halfWidth)
+	{
+		constexpr double eps = LintelWallEnds::JointTolerance ();
+		if (!host.SameMaterial (material) || !std::isfinite (sBeg) || !std::isfinite (sEnd) ||
+			!std::isfinite (nA) || !std::isfinite (nB) || std::fabs (sEnd - sBeg) <= eps)
+			return false;
+		if (nA > nB) std::swap (nA, nB);
+		if (nA > -halfWidth + eps || nB < halfWidth - eps) return false;
+		// At a three-wall junction the continuation may stop anywhere
+		// between the reference endpoint and a verified transverse face.
+		atStart = (std::max) (sBeg, sEnd) <= eps;
+		jointS = atStart ? (std::max) (sBeg, sEnd) : (std::min) (sBeg, sEnd);
+		if (jointS < host.start - eps || jointS > host.end + eps ||
+			(!atStart && jointS < host.referenceLength - eps))
+			return false;
+		fromBeg = atStart ? sBeg > sEnd : sBeg < sEnd;
+		length = solid = std::fabs (sEnd - sBeg);
+		return true;
+	}
+
+	void ConsiderOpening (double begin, double end)
+	{
+		if (end <= 0.0 || begin >= length) return;
+		solid = (std::min) (solid, (std::max) (0.0, fromBeg ? begin : length - end));
+	}
+
+	void Apply (LintelWallEnds& host) const
+	{
+		// Absolute positions avoid counting the return twice on overlapping walls.
+		if (atStart) host.start = (std::min) (host.start, jointS - solid);
+		else host.end = (std::max) (host.end, jointS + solid);
+	}
+};
+
+// All geometry is in metres. The bearing allowance does not affect wall
+// contacts, opening widths or the 500 mm rule for pairing doors.
 struct LintelBearing {
 	double left;
 	double right;
 	LintelWallEnds wall;
 
-	bool leftShort;
-	bool rightShort;
+	double leftSupport;
+	double rightSupport;
 
 	static constexpr double Required () { return 0.250; }
 	static constexpr double Tolerance () { return 1e-8; }
 
+	static double EffectiveSupport (double distance)
+	{
+		// Treat 249.9 through 250 mm as 250 mm for both the mark and the report.
+		constexpr double allowance = 0.0001;
+		constexpr double roundoff = 1e-12;
+		return distance >= Required () - allowance - roundoff && distance < Required ()
+			? Required () : distance;
+	}
+
 	LintelBearing (const LintelWallEnds& ends, double center, double width) :
 		left (center - width / 2), right (center + width / 2), wall (ends),
-		leftShort (left - ends.start < Required () - Tolerance ()),
-		rightShort (ends.end - right < Required () - Tolerance ())
+		leftSupport (left - ends.start), rightSupport (ends.end - right)
 	{
 	}
 
@@ -79,13 +157,17 @@ struct LintelBearing {
 	// A neighbouring opening can interrupt either or both bearing intervals.
 	void ConsiderOpening (double begin, double end)
 	{
-		if (begin < left - Tolerance () && end > left - Required () + Tolerance ())
-			leftShort = true;
-		if (end > right + Tolerance () && begin < right + Required () - Tolerance ())
-			rightShort = true;
+		if (begin < left - Tolerance ())
+			leftSupport = (std::min) (leftSupport, (std::max) (0.0, left - end));
+		if (end > right + Tolerance ())
+			rightSupport = (std::min) (rightSupport, (std::max) (0.0, begin - right));
 	}
 
-	int ShortSides () const { return int (leftShort) + int (rightShort); }
+	int ShortSides () const
+	{
+		return int (EffectiveSupport (leftSupport) < Required ()) +
+			   int (EffectiveSupport (rightSupport) < Required ());
+	}
 };
 
 struct LintelOpening {
@@ -178,6 +260,7 @@ struct LintelSpan {
 	std::vector<int> doors;
 	double width;
 	int shortSides;
+	double leftSupport, rightSupport;
 
 	bool IsChain () const { return doors.size () > 2; }
 };
@@ -214,6 +297,8 @@ inline std::vector<LintelSpan> LintelSpans (const LintelWallEnds& ends, std::vec
 		}
 		span.width = right - left;
 		span.shortSides = bearing.ShortSides ();
+		span.leftSupport = LintelBearing::EffectiveSupport (bearing.leftSupport);
+		span.rightSupport = LintelBearing::EffectiveSupport (bearing.rightSupport);
 		result.push_back (std::move (span));
 		first = last + 1;
 	}

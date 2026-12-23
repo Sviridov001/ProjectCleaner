@@ -9,7 +9,8 @@ enum TextId {
 	Found = 0, Title, GroupName, PropertyName, NoDoors, NoProperty, WrongType, WrongWindow,
 	Selected, NewValues, Replacements, Unchanged, NoGeometry, NotEditable, Confirm,
 	WriteAll, CancelButton, OnlyEmpty, Written, Failed, Kept, NoChanges, WriteError, Examples,
-	Shared, ClearValues, Chains, ChainDoors, OnlyEmptyNote, Cleared, BlockedPair, ChainList, UnsupportedWall
+	Shared, ClearValues, Chains, ChainDoors, OnlyEmptyNote, Cleared, BlockedPair, ChainList, UnsupportedWall,
+	SupportLengths
 };
 
 GS::UniString Text (TextId id)
@@ -96,6 +97,7 @@ struct Batch {
 	USize fill = 0, clear = 0, shared = 0, blockedPairs = 0, chains = 0, chainDoors = 0;
 	bool canFillOnly = false;
 	GS::UniString chainList;
+	GS::UniString supportLengths;
 };
 
 // Group selected doors by host and story. Other openings are obstacles, never write targets.
@@ -188,6 +190,11 @@ void PrepareSpan (const PC::LintelSpan& span, double thickness, const GS::Array<
 
 	Assignment item = {};
 	item.count = static_cast<USize> (span.doors.size ());
+	if (batch.selected == item.count) {
+		auto mm = [] (double metres) { return std::round ((std::max) (0.0, metres) * 1e6) / 1000.0; };
+		batch.supportLengths = GS::UniString::Printf ("%.9g / %.9g", mm (span.leftSupport), mm (span.rightSupport));
+		batch.supportLengths.ReplaceAll (".", ",");
+	}
 	const auto utf8 = PC::LintelMark (thickness, span.width, span.shortSides);
 	item.mark = GS::UniString (utf8.c_str (), CC_UTF8);
 	USize needed = 0;
@@ -235,39 +242,84 @@ int WallMaterial (const API_WallType& wall)
 	return wall.modelElemStructureType == API_BasicStructure ? PC_AttrToInt (wall.buildingMaterial) : 0;
 }
 
-struct CrossWall {
+struct AdjacentWall {
+	API_Guid guid;
 	API_Coord corners[4];
+	API_Coord refBeg, refEnd;
 	double ux, uy, bottom, top;
 	int material;
 	short story;
 
-	bool Read (const API_Guid& guid)
+	bool Read (const API_Guid& wallGuid)
 	{
 		API_Element wall = {};
-		wall.header.guid = guid;
+		wall.header.guid = wallGuid;
 		if (ACAPI_Element_Get (&wall) != NoError || wall.header.type != API_WallID ||
 			WallMaterial (wall.wall) <= 0 || !PC_BuildStraightWallQuad (wall, corners, ux, uy) ||
 			std::fabs (wall.wall.thickness - wall.wall.thickness1) > 1e-6) return false;
+		guid = wallGuid;
 		material = WallMaterial (wall.wall);
+		refBeg = wall.wall.begC;
+		refEnd = wall.wall.endC;
 		story = wall.header.floorInd;
 		bottom = wall.wall.bottomOffset;
 		top = bottom + wall.wall.height;
 		return true;
 	}
 
-	void Include (const PC_HostWallFrame& host, PC::LintelContact contact, PC::LintelWallEnds& ends) const
+	bool CoversHeight (const PC_HostWallFrame& host) const
+	{
+		const auto& wall = host.wall.wall;
+		return story == host.wall.header.floorInd && bottom <= wall.bottomOffset + 1e-6 &&
+			top >= wall.bottomOffset + wall.height - 1e-6;
+	}
+
+	bool Parallel (const PC_HostWallFrame& host) const
+	{
+		return std::fabs (ux * host.uy - uy * host.ux) <= 1e-6;
+	}
+
+	void IncludeContinuation (const PC_HostWallFrame& host, const PC_CurrentStoryContext& context,
+							  const PC::LintelWallEnds& joint, PC::LintelWallEnds& ends,
+							  GS::HashSet<API_Guid>& checked) const
+	{
+		if (guid == host.wall.header.guid || !Parallel (host) || !CoversHeight (host)) return;
+		const double mid = (host.nMin + host.nMax) * 0.5;
+		const double sBeg = host.ToLocal (refBeg).s;
+		const double sEnd = host.ToLocal (refEnd).s;
+		const bool nearBeg = std::fabs (sBeg - host.L * 0.5) < std::fabs (sEnd - host.L * 0.5);
+		PC::LintelContinuation support;
+		if (!support.Init (joint, material, sBeg, sEnd,
+						   host.ToLocal (corners[nearBeg ? 0 : 1]).n - mid,
+						   host.ToLocal (corners[nearBeg ? 3 : 2]).n - mid,
+						   (host.nMax - host.nMin) * 0.5)) return;
+		// Read openings only after the wall passes the contact and width tests.
+		if (checked.Contains (guid)) return;
+		checked.Add (guid);
+		API_Element other = {};
+		other.header.guid = guid;
+		PC_HostWallFrame frame = {};
+		GS::Array<PC_WallOpeningInterval> openings;
+		if (ACAPI_Element_Get (&other) != NoError || !frame.Init (other) ||
+			!PC_CollectHostWallOpenings (frame, context, openings)) return;
+		for (const auto& op : openings) support.ConsiderOpening (op.sMin, op.sMax);
+		support.Apply (ends);
+	}
+
+	void IncludeTransverse (const PC_HostWallFrame& host, PC::LintelContact contact, PC::LintelWallEnds& ends) const
 	{
 		if (!ends.SameMaterial (material) || std::fabs (ux * host.ux + uy * host.uy) > 1e-6) return;
-		if (contact == PC::LintelContact::Flush) {
-			const auto& wall = host.wall.wall;
-			if (story != host.wall.header.floorInd || bottom > wall.bottomOffset + 1e-6 ||
-				top < wall.bottomOffset + wall.height - 1e-6) return;
-		}
+		if (contact == PC::LintelContact::Flush && !CoversHeight (host)) return;
+		const auto beg = host.ToLocal (refBeg);
+		const auto end = host.ToLocal (refEnd);
 		const double mid = (host.nMin + host.nMax) * 0.5;
+		const double halfWidth = (host.nMax - host.nMin) * 0.5;
 		const auto a = host.ToLocal (corners[0]);
-		const auto b = host.ToLocal (corners[1]);
 		const auto inner = host.ToLocal (corners[3]);
-		ends.IncludeJoint (material, contact, a.s, inner.s, a.n - mid, b.n - mid, (host.nMax - host.nMin) * 0.5);
+		contact = ends.ResolveContact (contact, beg.s, beg.n);
+		contact = ends.ResolveContact (contact, end.s, end.n);
+		const auto b = host.ToLocal (corners[1]);
+		ends.IncludeJoint (material, contact, a.s, inner.s, a.n - mid, b.n - mid, halfWidth);
 	}
 };
 
@@ -275,38 +327,45 @@ struct CrossWall {
 // fallback once per command, and only for a door still short at a wall end.
 struct FlushWalls {
 	bool loaded = false;
-	std::vector<CrossWall> walls;
+	std::vector<AdjacentWall> walls;
 
-	void Include (const PC_HostWallFrame& frame, PC::LintelWallEnds& ends)
+	const std::vector<AdjacentWall>& Get ()
 	{
 		if (!loaded) {
 			loaded = true;
 			GS::Array<API_Guid> guids;
 			if (ACAPI_Element_GetElemList (API_WallID, &guids, APIFilt_OnVisLayer | APIFilt_IsVisibleByRenovation) != NoError)
-				return;
+				return walls;
 			for (const auto& guid : guids) {
-				CrossWall wall = {};
+				AdjacentWall wall = {};
 				if (wall.Read (guid)) walls.push_back (wall);
 			}
 		}
-		for (const auto& wall : walls) wall.Include (frame, PC::LintelContact::Flush, ends);
+		return walls;
 	}
 };
 
 PC::LintelWallEnds BearingEnds (const PC_HostWallFrame& frame, const WallDoors& group, FlushWalls& flush)
 {
 	PC::LintelWallEnds ends (frame.L, WallMaterial (frame.wall.wall));
+	std::vector<AdjacentWall> continuations;
 	API_WallRelation relation = {};
 	const auto err = ACAPI_Element_GetRelations (frame.wall.header.guid, API_WallID, &relation, APIElemMask_FromFloorplan);
 	if (err == NoError) {
-		// The cleaned polygon does not identify which material supplied each
-		// vertex. Derive end extensions from the actual connected walls.
+		// The outline alone cannot establish the material of a corner.
+		if (relation.coords != nullptr && *relation.coords != nullptr) {
+			const auto size = BMGetHandleSize (reinterpret_cast<GSConstHandle> (relation.coords)) / sizeof (API_Coord);
+			for (Int32 i = 1; i <= relation.connPoly.nCoords && static_cast<size_t> (i) < size; ++i)
+				ends.ObserveOutline (frame.ToLocal ((*relation.coords)[i]).s);
+		}
 		auto include = [&] (API_ConnectionGuidItem** items, Int32 count, PC::LintelContact kind) {
 			if (items == nullptr || *items == nullptr) return;
 			for (Int32 i = 0; i < count; ++i) {
 				const auto guid = (*items)[i].guid;
-				CrossWall wall = {};
-				if (wall.Read (guid)) wall.Include (frame, kind, ends);
+				AdjacentWall wall = {};
+				if (!wall.Read (guid)) continue;
+				if (wall.Parallel (frame)) continuations.push_back (wall);
+				else wall.IncludeTransverse (frame, kind, ends);
 			}
 		};
 		include (relation.conBeg, relation.nConBeg, PC::LintelContact::Start);
@@ -316,9 +375,23 @@ PC::LintelWallEnds BearingEnds (const PC_HostWallFrame& frame, const WallDoors& 
 		include (relation.conX, relation.nConX, PC::LintelContact::Crossing);
 	}
 	ACAPI_DisposeWallRelationHdls (&relation);
+	// Freeze the transverse bounds before checking parallel segments. The
+	// result must not depend on which wall Archicad enumerated first.
+	auto joint = ends;
+	GS::HashSet<API_Guid> checked;
+	for (const auto& wall : continuations)
+		wall.IncludeContinuation (frame, group.story, joint, ends, checked);
 	for (const auto& door : group.doors) {
 		if (PC::LintelBearing (ends, door.center, door.width).ShortSides () > 0) {
-			flush.Include (frame, ends);
+			const auto& walls = flush.Get ();
+			for (const auto& wall : walls)
+				wall.IncludeTransverse (frame, PC::LintelContact::Flush, joint);
+			ends.start = (std::min) (ends.start, joint.start);
+			ends.end = (std::max) (ends.end, joint.end);
+			for (const auto& wall : continuations)
+				wall.IncludeContinuation (frame, group.story, joint, ends, checked);
+			for (const auto& wall : walls)
+				wall.IncludeContinuation (frame, group.story, joint, ends, checked);
 			break;
 		}
 	}
@@ -376,6 +449,8 @@ GS::UniString Summary (const Batch& batch)
 {
 	GS::UniString result;
 	Count (result, Selected, batch.selected);
+	if (!batch.supportLengths.IsEmpty ())
+		result.Append ("\n" + Text (SupportLengths) + batch.supportLengths);
 	if (batch.unchanged > 0) Count (result, Unchanged, batch.unchanged);
 	if (batch.noGeometry > 0) Count (result, NoGeometry, batch.noGeometry);
 	if (batch.unsupported > 0) Count (result, UnsupportedWall, batch.unsupported);

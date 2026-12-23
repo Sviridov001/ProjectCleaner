@@ -96,6 +96,157 @@ int main ()
 	opposite.IncludeJoint (7, LintelContact::Crossing, 1.750, 1.600, -0.100, 2, 0.100);
 	CHECK (LintelBearing (opposite, 0.8, 1.4).ShortSides () == 0);
 
+	// 280 + (800 + 350 + 800) + 250 mm. Both reference lines are on the
+	// inside faces. The right return stops at the near side of the host.
+	const std::vector<PC::LintelOpening> pairDoors {{0.180, 0.980, 0}, {1.330, 2.130, 1}};
+	LintelWallEnds inside (2.280, 7);
+	inside.IncludeJoint (7, LintelContact::Crossing, -0.100, 0, -1, 1, 0.050);
+	CHECK (LintelSpans (inside, pairDoors)[0].shortSides == 1);
+	auto through = inside;
+	through.IncludeJoint (7, LintelContact::Flush, 2.230, 2.330, -1, 1, 0.050);
+	CHECK (std::fabs (through.end - 2.330) < 1e-8);
+	for (const auto kind : { LintelContact::Crossing, LintelContact::Flush }) {
+		auto joined = inside;
+		const auto atEnd = joined.ResolveContact (kind, 2.280, 0);
+		CHECK (atEnd == LintelContact::End);
+		joined.IncludeJoint (7, atEnd, 2.280, 2.380, -1, -0.050, 0.050);
+		const auto pair = LintelSpans (joined, pairDoors);
+		CHECK (pair.size () == 1 && pair[0].doors.size () == 2);
+		CHECK (std::fabs (pair[0].leftSupport - 0.280) < 1e-8);
+		CHECK (std::fabs (pair[0].rightSupport - 0.250) < 1e-8);
+		CHECK (LintelMark (0.100, pair[0].width, pair[0].shortSides) == u8"Пм1-19,5");
+		auto nearOpening = pairDoors;
+		nearOpening.push_back ({0.001, 0.020, -1});
+		const auto blocked = LintelSpans (joined, nearOpening);
+		CHECK (blocked[0].shortSides == 1 && std::fabs (blocked[0].leftSupport - 0.160) < 1e-8);
+
+		LintelWallEnds reversePair (2.280, 7);
+		reversePair.IncludeJoint (7, kind, 2.380, 2.280, 1, -1, 0.050);
+		reversePair.IncludeJoint (7, reversePair.ResolveContact (kind, 0, 0), 0, -0.100, 0.050, 1, 0.050);
+		CHECK (LintelSpans (reversePair, {{0.150, 0.950, 1}, {1.300, 2.100, 0}})[0].shortSides == 0);
+		CHECK (inside.ResolveContact (kind, 2.280, 0.001) == kind);
+		CHECK (inside.ResolveContact (kind, 2.279, 0) == kind);
+
+		auto outline = inside;
+		outline.ObserveOutline (2.380);
+		outline.IncludeJoint (8, atEnd, 2.280, 2.380, -1, -0.050, 0.050);
+		outline.IncludeJoint (7, kind, 2.281, 2.381, -1, -0.050, 0.050);
+		outline.IncludeJoint (7, kind, 2.280, 2.380, -1, -0.051, 0.050);
+		CHECK (outline.end == 2.280);
+		outline.IncludeJoint (7, kind, 2.280, 2.379, -1, -0.050, 0.050);
+		CHECK (LintelSpans (outline, pairDoors)[0].shortSides == 1);
+		outline.IncludeJoint (7, kind, 2.280, 2.400, -1, -0.050, 0.050);
+		CHECK (outline.end == 2.380 && LintelSpans (outline, pairDoors)[0].shortSides == 0);
+	}
+	CHECK (LintelBearing (1.3999999, 0.700, 0.900).ShortSides () == 0);
+	CHECK (LintelBearing (1.3999900, 0.700, 0.900).ShortSides () == 0);
+	CHECK (LintelBearing (1.3999000, 0.700, 0.900).ShortSides () == 0);
+	CHECK (LintelBearing (1.3998990, 0.700, 0.900).ShortSides () == 1);
+	// Reported shared span: 280 / 249.999 mm must read 280 / 250 mm.
+	const auto rounded = LintelSpans (2.479999, {{0.280, 1.080, 0}, {1.430, 2.230, 1}});
+	CHECK (rounded.size () == 1 && rounded[0].rightSupport == 0.250);
+	CHECK (std::fabs (rounded[0].leftSupport - 0.280) < 1e-8);
+	CHECK (LintelMark (0.100, rounded[0].width, rounded[0].shortSides) == u8"Пм1-19,5");
+	// The same threshold applies to neighbouring openings on both sides.
+	for (const double gap : {0.249899, 0.249900, 0.249999, 0.250, 0.250100}) {
+		const auto single = LintelSpans (3.0, {{0.1, 1.0 - gap, -1}, {1.0, 2.0, 0}, {2.0 + gap, 2.9, -1}});
+		const double displayed = gap >= 0.2499 && gap <= 0.250 ? 0.250 : gap;
+		CHECK (single.size () == 1 && single[0].shortSides == (gap < 0.2499 ? 2 : 0));
+		CHECK (std::fabs (single[0].leftSupport - displayed) < 1e-10);
+		CHECK (std::fabs (single[0].rightSupport - displayed) < 1e-10);
+	}
+
+	// 200 mm host, 1000 mm door, 100 mm on one side and zero to the
+	// other end. A 300 mm continuation aligned on one face supports it.
+	for (bool atStart : { false, true }) {
+		for (bool fromBeg : { false, true }) {
+			LintelWallEnds host (1.100, 7);
+			const double left = atStart ? 0.0 : 0.100;
+			const double joint = atStart ? 0.0 : 1.100;
+			const double farEnd = atStart ? -0.800 : 1.900;
+			const std::vector<PC::LintelOpening> door {{left, left + 1.0, 0}};
+			CHECK (LintelSpans (host, door)[0].shortSides == 2);
+			PC::LintelContinuation support;
+			CHECK (support.Init (host, 7, fromBeg ? joint : farEnd, fromBeg ? farEnd : joint,
+								 fromBeg ? -0.100 : 0.100, fromBeg ? 0.200 : -0.200, 0.100));
+			auto extended = host;
+			support.Apply (extended);
+			support.Apply (extended); // Also seen during the fallback scan.
+			const auto result = LintelSpans (extended, door)[0];
+			CHECK (LintelMark (0.200, result.width, result.shortSides) == u8"Пм2-10.1");
+			CHECK (std::fabs ((atStart ? result.leftSupport : result.rightSupport) - 0.800) < 1e-8);
+			CHECK (std::fabs ((atStart ? result.rightSupport : result.leftSupport) - 0.100) < 1e-8);
+			// A neighbouring opening in the continuation limits its usable length.
+			support.ConsiderOpening (0.250, 0.550);
+			auto limited = host;
+			support.Apply (limited);
+			CHECK (LintelSpans (limited, door)[0].shortSides == 1);
+			support.ConsiderOpening (fromBeg ? 0.249 : 0.500, fromBeg ? 0.300 : 0.551);
+			support.Apply (host);
+			CHECK (LintelSpans (host, door)[0].shortSides == 2);
+		}
+	}
+	PC::LintelContinuation continuation;
+	const LintelWallEnds narrow (1.100, 7);
+	CHECK (!continuation.Init (narrow, 8, 1.100, 1.900, -0.100, 0.200, 0.100));
+	CHECK (!continuation.Init (narrow, 7, 1.101, 1.901, -0.100, 0.200, 0.100));
+	CHECK (!continuation.Init (narrow, 7, 1.100, 1.900, -0.099, 0.201, 0.100));
+	CHECK (!continuation.Init (narrow, 7, 1.100, 1.900, -0.050, 0.050, 0.100));
+	CHECK (!continuation.Init (narrow, 7, 0.000, 1.100, -0.100, 0.100, 0.100));
+	CHECK (continuation.Init (narrow, 7, 1.100, 1.900, -0.100, 0.100, 0.100));
+
+	// Shared 1950 mm span. At one end 100 mm to the junction + 100 mm
+	// across the return. The third wall starts on its far face.
+	for (bool atStart : { false, true }) {
+		for (bool fromBeg : { false, true }) {
+			const double length = 2.380001;
+			const double edge = atStart ? 0.100 : 0.330001;
+			const std::vector<PC::LintelOpening> pair {{edge, edge + 0.800, 0},
+				{edge + 1.150, edge + 1.950, 1}};
+			LintelWallEnds joint (length, 7);
+			const double axis = atStart ? 0.0 : length;
+			const double sign = atStart ? -1.0 : 1.0;
+			const double face = axis + sign * 0.100;
+			auto connect = [&] (PC::LintelContinuation& part, double nearS, int mat) {
+				const double farS = face + sign * 0.600;
+				return part.Init (joint, mat, fromBeg ? nearS : farS, fromBeg ? farS : nearS,
+								  -0.050, 0.050, 0.050);
+			};
+			PC::LintelContinuation part;
+			CHECK (!connect (part, face, 7)); // No bearing through an empty gap.
+			joint.IncludeJoint (7, atStart ? LintelContact::Start : LintelContact::End,
+								axis, face, -1.0, 0.050, 0.050);
+			const auto before = LintelSpans (joint, pair)[0];
+			CHECK (LintelMark (0.100, before.width, before.shortSides) == u8"Пм1-19,5.1");
+			CHECK (std::fabs ((atStart ? before.leftSupport : before.rightSupport) - 0.200) < 1e-8);
+			CHECK (!connect (part, face, 8));
+			CHECK (!connect (part, face + sign * 0.001, 7));
+			CHECK (connect (part, face, 7));
+			auto extended = joint;
+			part.Apply (extended);
+			part.Apply (extended);
+			const auto after = LintelSpans (extended, pair)[0];
+			CHECK (LintelMark (0.100, after.width, after.shortSides) == u8"Пм1-19,5");
+			CHECK (std::fabs ((atStart ? after.leftSupport : after.rightSupport) - 0.800) < 1e-8);
+			CHECK (std::fabs ((atStart ? after.rightSupport : after.leftSupport) - 0.330001) < 1e-8);
+			for (double distance : {0.049, 0.050}) {
+				auto blocked = joint;
+				auto interrupted = part;
+				interrupted.ConsiderOpening (fromBeg ? distance : 0.200, fromBeg ? 0.400 : 0.600 - distance);
+				interrupted.Apply (blocked);
+				CHECK (LintelSpans (blocked, pair)[0].shortSides == (distance < 0.050 ? 1 : 0));
+			}
+			// Reference lines ending inside the return must give the same total length.
+			for (double nearS : {axis, (face + axis) * 0.5}) {
+				auto overlapping = joint;
+				CHECK (connect (part, nearS, 7));
+				part.Apply (overlapping);
+				CHECK (std::fabs (overlapping.start - extended.start) < 1e-8);
+				CHECK (std::fabs (overlapping.end - extended.end) < 1e-8);
+			}
+		}
+	}
+
 	// Input is in reverse selection order. The 300 mm pier is inside the 1900 mm span.
 	auto spans = LintelSpans (3.0, {{1.6, 2.4, 0}, {0.5, 1.3, 1}});
 	CHECK (spans.size () == 1 && spans[0].doors.size () == 2);

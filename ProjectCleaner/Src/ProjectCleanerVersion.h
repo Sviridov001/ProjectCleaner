@@ -2,9 +2,9 @@
 
 #define PC_VERSION_MAJOR	1
 #define PC_VERSION_MINOR	8
-#define PC_VERSION_PATCH	8
-#define PC_VERSION_STR		"1.8.8"
-#define PC_VERSION_WSTR		L"1.8.8"
+#define PC_VERSION_PATCH	9
+#define PC_VERSION_STR		"1.8.9"
+#define PC_VERSION_WSTR		L"1.8.9"
 
 #define PC_GITHUB_OWNER		L"Sviridov001"
 #define PC_GITHUB_REPO		L"ProjectCleaner"

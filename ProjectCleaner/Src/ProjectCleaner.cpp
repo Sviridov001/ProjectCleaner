@@ -27,6 +27,7 @@
 #include	"ProjectCleanerMasonryDims.hpp"
 #include	"ProjectCleanerLintels.hpp"
 #include	"ProjectCleanerSchedule.hpp"
+#include	"ProjectCleanerLayouts.hpp"
 #include	"ProjectCleanerUpdater.hpp"
 #include	"ProjectCleanerVersion.h"
 #include	"ProjectCleanerPrefix.hpp"
@@ -43,12 +44,14 @@
 #define MENU_RES_ANALYSIS	32510	// "Анализ выделения"
 #define MENU_RES_CREATE		32520	// "Создание из штриховок"
 #define MENU_RES_DIMS		32530	// "Размеры стен"
+#define MENU_RES_LAYOUTS	32570
 #define MENU_RES_SERVICE	32540	// "Сервис"
 
 #define PROMPT_RES_CLEANUP	32502
 #define PROMPT_RES_ANALYSIS	32511
 #define PROMPT_RES_CREATE	32521
 #define PROMPT_RES_DIMS		32531
+#define PROMPT_RES_LAYOUTS	32571
 #define PROMPT_RES_SERVICE	32541
 
 #define STR_RES_ADDON_INFO	32000
@@ -4508,6 +4511,12 @@ GSErrCode __ACENV_CALL	MenuHandler (const API_MenuParams* menuParams)
 			case 5:		return Do_CreateOpeningSchedule ();
 			default:	break;
 		}
+	} else if (menuResID == MENU_RES_LAYOUTS) {
+		switch (itemIndex) {
+			case 1:		return Do_ExportLayoutNames ();
+			case 2:		return Do_ImportLayoutNames ();
+			default:	break;
+		}
 	} else if (menuResID == MENU_RES_SERVICE) {
 		switch (itemIndex) {
 			case 1:		return Do_TogglePalette ();
@@ -4549,6 +4558,10 @@ GSErrCode __ACENV_CALL	RegisterInterface (void)
 	if (err != NoError)
 		return err;
 
+	err = PC_RegisterMenu (MENU_RES_LAYOUTS, PROMPT_RES_LAYOUTS, MenuCode_UserDef, MenuFlag_Default);
+	if (err != NoError)
+		return err;
+
 	return PC_RegisterMenu (MENU_RES_SERVICE, PROMPT_RES_SERVICE, MenuCode_UserDef, MenuFlag_Default);
 }
 
@@ -4571,6 +4584,8 @@ GSErrCode __ACENV_CALL	Initialize (void)
 		err = PC_InstallMenuHandler (MENU_RES_CREATE, MenuHandler);
 	if (err == NoError)
 		err = PC_InstallMenuHandler (MENU_RES_DIMS, MenuHandler);
+	if (err == NoError)
+		err = PC_InstallMenuHandler (MENU_RES_LAYOUTS, MenuHandler);
 	if (err == NoError)
 		err = PC_InstallMenuHandler (MENU_RES_SERVICE, MenuHandler);
 

@@ -13,6 +13,31 @@
 // attribute index conversions) and ArchiCAD 27+ (typed API functions,
 // strongly typed API_AttributeIndex).
 
+// Link the new sheet to its master by database ID. Passing an API_LayoutInfo
+// to CreateLayout can also rewrite the shared master's paper settings in AC26.
+inline GSErrCode PC_CreateLayoutAfter (API_DatabaseInfo* sheet, const API_Guid& parent, const API_Guid* previous)
+{
+#if defined (ServerMainVers_2800)
+	return ACAPI_Database_NewDatabase (sheet, &parent, previous);
+#else
+	GS::Guid parentId = APIGuid2GSGuid (parent);
+	GS::Guid previousId = previous != nullptr ? APIGuid2GSGuid (*previous) : GS::NULLGuid;
+	return ACAPI_Database (APIDb_NewDatabaseID, sheet, &parentId, previous != nullptr ? &previousId : nullptr);
+#endif
+}
+
+inline GSErrCode PC_MoveLayoutAfter (const API_Guid& layout, const API_Guid& parent, const API_Guid& previous)
+{
+	GS::Guid sourceId = APIGuid2GSGuid (layout);
+	GS::Guid parentId = APIGuid2GSGuid (parent);
+	GS::Guid previousId = APIGuid2GSGuid (previous);
+#if defined (ServerMainVers_2800)
+	return ACAPI_Navigator_SetNavigatorItemPosition (&sourceId, &parentId, &previousId);
+#else
+	return ACAPI_Navigator (APINavigator_SetNavigatorItemPositionID, &sourceId, &parentId, &previousId);
+#endif
+}
+
 #if defined (ServerMainVers_2800)
 
 inline GSErrCode PC_GetAllTools (API_ToolBoxInfo* info)

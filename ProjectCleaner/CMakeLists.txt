@@ -222,6 +222,7 @@ if (WIN32)
 		winhttp
 		bcrypt
 		shell32
+		comdlg32
 	)
 else ()
 	find_library (CocoaFramework Cocoa)

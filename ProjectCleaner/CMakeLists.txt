@@ -173,6 +173,9 @@ file (GLOB AllCFiles
 	${AddOnSourcesFolder}/*.c
 )
 set_source_files_properties(${AllCFiles} PROPERTIES LANGUAGE CXX)
+if (MSVC)
+	set_source_files_properties (Src/ProjectCleanerFinish.cpp PROPERTIES COMPILE_OPTIONS "/utf-8")
+endif ()
 set (
 	AddOnFiles
 	${AddOnHeaderFiles}

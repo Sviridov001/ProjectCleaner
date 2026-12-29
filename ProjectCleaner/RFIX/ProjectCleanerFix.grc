@@ -71,3 +71,7 @@
 'GICN' 32715 "Opening schedule" {
 	"PCOpeningSchedule"
 }
+
+'GICN' 32716 "Find duplicates" {
+	"PCDuplicates"
+}

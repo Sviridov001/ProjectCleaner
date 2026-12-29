@@ -1,0 +1,1117 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<Scheme_Settings ID="PC-F01" Last_Modified="1794489330" Name="Ведомость внутренней отделки подвала на отм. -3,600" Scheme_Type="Element_List" Version="26.0.0">
+	<View_Settings>
+		<Hide_Main_Header value="false" />
+		<Hide_Column_Header value="false" />
+		<Picture_Draw_Type value="0" />
+		<Keep_Components_Together value="false" />
+		<Zoom value="1" />
+		<List_All_Items value="false" />
+		<Records_by_Rows value="0" />
+		<Summarize_Reference_Row value="-1" />
+		<Page_Break value="2" />
+		<Use_First_Par_As value="false" />
+		<Headline_Number value="1" />
+		<Insert_Separation_Row value="false" />
+		<Use_Name_As_Subtitle_Prefix value="false" />
+	</View_Settings>
+	<Criteria_Settings>
+		<Complex_Criteria>
+			<Criterion>
+				<Param_Type value="88" />
+				<Relation_Index value="1" />
+				<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+				<ACPropertyName value="" />
+				<ACPropertyGroup value="" />
+				<ACPropertyType value="" />
+				<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+				<UniValue>
+					<HasVariant>true</HasVariant>
+					<ByValue>true</ByValue>
+					<Variant Type="NumVariant">
+						<Status>Normal</Status>
+						<Value>17</Value>
+					</Variant>
+				</UniValue>
+				<Extended_Criteria_string />
+				<Variable_Type_ID value="0" />
+				<Variable value="" />
+				<Name />
+				<Before_Brackets value="0" />
+				<After_Brackets value="0" />
+				<AndNext value="1" />
+				<ExtendedElem_Type value="17" />
+				<ExtendedElem_CreatorUnID value="{00000000-0000-0000-0000-000000000000}-{00000000-0000-0000-0000-000000000000}" />
+				<ExtendedElem_SpecialType value="3" />
+				<IFCClassificationName value="" />
+				<IFCClassificationLocation value="" />
+				<IFCClassificationIdentification value="" />
+				<IFCClassificationReferenceName value="" />
+				<IFCClassificationSource value="" />
+				<IFCClassificationEdition value="" />
+				<IFCClassificationEditionDate value="" />
+				<IFCClassificationSourceName value="" />
+				<IFCClassificationSourceDescription value="" />
+				<IFCClassificationSourceLocation value="" />
+				<IFCType value="0" />
+				<IFCAssignmentType value="0" />
+				<IFCAssignmentName value="" />
+				<IFCTypeProductType value="0" />
+				<IFCTypeProductSpecificType value="0" />
+				<IFCTypeProductName value="" />
+				<CustomDataSchemeName value="00000000-0000-0000-0000-000000000000" />
+				<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			</Criterion>
+			<Criterion>
+				<Param_Type value="232" />
+				<Relation_Index value="1" />
+				<ACPropertyGuid value="792002ED-8D64-4DE4-877E-817D5CDF798F" />
+				<ACPropertyName value="" />
+				<ACPropertyGroup value="" />
+				<ACPropertyType value="" />
+				<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+				<UniValue>
+					<HasVariant>true</HasVariant>
+					<ByValue>false</ByValue>
+					<Value>
+						<Variant Type="IntVariant">
+							<Status>Normal</Status>
+							<Value>-1</Value>
+						</Variant>
+					</Value>
+				</UniValue>
+				<Extended_Criteria_string />
+				<Variable_Type_ID value="0" />
+				<Variable value="" />
+				<Name>Собственный Этаж</Name>
+				<Before_Brackets value="0" />
+				<After_Brackets value="0" />
+				<AndNext value="1" />
+				<ExtendedElem_Type value="-17824" />
+				<ExtendedElem_CreatorUnID value="{00000000-0000-0000-0000-000000000000}-{00000000-0000-0000-0000-000000000000}" />
+				<ExtendedElem_SpecialType value="3" />
+				<IFCClassificationName value="" />
+				<IFCClassificationLocation value="" />
+				<IFCClassificationIdentification value="" />
+				<IFCClassificationReferenceName value="" />
+				<IFCClassificationSource value="" />
+				<IFCClassificationEdition value="" />
+				<IFCClassificationEditionDate value="" />
+				<IFCClassificationSourceName value="" />
+				<IFCClassificationSourceDescription value="" />
+				<IFCClassificationSourceLocation value="" />
+				<IFCType value="0" />
+				<IFCAssignmentType value="0" />
+				<IFCAssignmentName value="" />
+				<IFCTypeProductType value="0" />
+				<IFCTypeProductSpecificType value="0" />
+				<IFCTypeProductName value="" />
+				<CustomDataSchemeName value="00000000-0000-0000-0000-000000000000" />
+				<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			</Criterion>
+			<Criterion>
+				<Param_Type value="232" />
+				<Relation_Index value="1" />
+				<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+				<ACPropertyName value="Статус ведомости" />
+				<ACPropertyGroup value="Внутренняя отделка" />
+				<ACPropertyType value="1.3" />
+				<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+				<UniValue>
+					<HasVariant>true</HasVariant>
+					<ByValue>false</ByValue>
+					<Value>
+						<Variant Type="StringVariant">
+							<Status>Normal</Status>
+							<Value>Да</Value>
+						</Variant>
+					</Value>
+				</UniValue>
+				<Extended_Criteria_string />
+				<Variable_Type_ID value="0" />
+				<Variable value="" />
+				<Name>Статус ведомости</Name>
+				<Before_Brackets value="0" />
+				<After_Brackets value="0" />
+				<AndNext value="1" />
+				<ExtendedElem_Type value="-17824" />
+				<ExtendedElem_CreatorUnID value="{00000000-0000-0000-0000-000000000000}-{00000000-0000-0000-0000-000000000000}" />
+				<ExtendedElem_SpecialType value="3" />
+				<IFCClassificationName value="" />
+				<IFCClassificationLocation value="" />
+				<IFCClassificationIdentification value="" />
+				<IFCClassificationReferenceName value="" />
+				<IFCClassificationSource value="" />
+				<IFCClassificationEdition value="" />
+				<IFCClassificationEditionDate value="" />
+				<IFCClassificationSourceName value="" />
+				<IFCClassificationSourceDescription value="" />
+				<IFCClassificationSourceLocation value="" />
+				<IFCType value="0" />
+				<IFCAssignmentType value="0" />
+				<IFCAssignmentName value="" />
+				<IFCTypeProductType value="0" />
+				<IFCTypeProductSpecificType value="0" />
+				<IFCTypeProductName value="" />
+				<CustomDataSchemeName value="00000000-0000-0000-0000-000000000000" />
+				<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			</Criterion>
+		</Complex_Criteria>
+	</Criteria_Settings>
+	<W2D_Settings>
+		<Default_Pen value="1" />
+		<Row_Types>
+			<Row Type="Header">
+				<Font_Size value="2.4" />
+				<Line_Type value="1" />
+				<Line_Pen value="1" />
+				<Font_Type>Arial Narrow Кириллический</Font_Type>
+				<Font_Pen value="1" />
+				<Row_Height value="6" />
+				<Column_Width value="30" />
+				<Border_Type value="1" />
+				<Font_Face value="0" />
+				<Align_laid_table value="3" />
+				<LeadingFactor value="-1" />
+				<WidthFactor value="1" />
+				<SpacingFactor value="1" />
+				<TextEffects value="0" />
+				<Wrap_Text value="true" />
+			</Row>
+			<Row Type="Picture">
+				<Font_Size value="3.5" />
+				<Line_Type value="1" />
+				<Line_Pen value="1" />
+				<Font_Type>Segoe UI</Font_Type>
+				<Font_Pen value="1" />
+				<Row_Height value="6" />
+				<Column_Width value="30" />
+				<Border_Type value="1" />
+				<Font_Face value="0" />
+				<Align_laid_table value="3" />
+				<LeadingFactor value="-1" />
+				<WidthFactor value="1" />
+				<SpacingFactor value="1" />
+				<TextEffects value="0" />
+				<Wrap_Text value="true" />
+			</Row>
+			<Row Type="Value">
+				<Font_Size value="2.4" />
+				<Line_Type value="1" />
+				<Line_Pen value="1" />
+				<Font_Type>Arial Narrow Кириллический</Font_Type>
+				<Font_Pen value="1" />
+				<Row_Height value="30" />
+				<Column_Width value="30" />
+				<Border_Type value="1" />
+				<Font_Face value="0" />
+				<Align_laid_table value="3" />
+				<LeadingFactor value="-0.9" />
+				<WidthFactor value="1" />
+				<SpacingFactor value="1" />
+				<TextEffects value="0" />
+				<Wrap_Text value="true" />
+			</Row>
+			<Row Type="Gridheader">
+				<Font_Size value="3.5" />
+				<Line_Type value="1" />
+				<Line_Pen value="1" />
+				<Font_Type>Segoe UI</Font_Type>
+				<Font_Pen value="1" />
+				<Row_Height value="6" />
+				<Column_Width value="30" />
+				<Border_Type value="1" />
+				<Font_Face value="0" />
+				<Align_laid_table value="3" />
+				<LeadingFactor value="-1" />
+				<WidthFactor value="1" />
+				<SpacingFactor value="1" />
+				<TextEffects value="0" />
+				<Wrap_Text value="true" />
+			</Row>
+			<Row Type="Total">
+				<Font_Size value="3.5" />
+				<Line_Type value="1" />
+				<Line_Pen value="1" />
+				<Font_Type>Segoe UI</Font_Type>
+				<Font_Pen value="1" />
+				<Row_Height value="6" />
+				<Column_Width value="30" />
+				<Border_Type value="1" />
+				<Font_Face value="1" />
+				<Align_laid_table value="3" />
+				<LeadingFactor value="-1" />
+				<WidthFactor value="1" />
+				<SpacingFactor value="1" />
+				<TextEffects value="0" />
+				<Wrap_Text value="true" />
+			</Row>
+			<Row Type="Headline">
+				<Font_Size value="3" />
+				<Line_Type value="1" />
+				<Line_Pen value="1" />
+				<Font_Type>ISOCPEUR Кириллический</Font_Type>
+				<Font_Pen value="1" />
+				<Row_Height value="6" />
+				<Column_Width value="30" />
+				<Border_Type value="1" />
+				<Font_Face value="1" />
+				<Align_laid_table value="3" />
+				<LeadingFactor value="-1" />
+				<WidthFactor value="1" />
+				<SpacingFactor value="1" />
+				<TextEffects value="0" />
+				<Wrap_Text value="true" />
+			</Row>
+			<Row Type="Grandtotal">
+				<Font_Size value="2.5" />
+				<Line_Type value="1" />
+				<Line_Pen value="1" />
+				<Font_Type>Arial Narrow Кириллический</Font_Type>
+				<Font_Pen value="1" />
+				<Row_Height value="6" />
+				<Column_Width value="30" />
+				<Border_Type value="1" />
+				<Font_Face value="0" />
+				<Align_laid_table value="3" />
+				<LeadingFactor value="-1" />
+				<WidthFactor value="1" />
+				<SpacingFactor value="1" />
+				<TextEffects value="0" />
+				<Wrap_Text value="true" />
+			</Row>
+			<Row Type="Footer">
+				<Font_Size value="3.5" />
+				<Line_Type value="1" />
+				<Line_Pen value="1" />
+				<Font_Type>Segoe UI</Font_Type>
+				<Font_Pen value="1" />
+				<Row_Height value="6" />
+				<Column_Width value="30" />
+				<Border_Type value="1" />
+				<Font_Face value="0" />
+				<Align_laid_table value="3" />
+				<LeadingFactor value="-1" />
+				<WidthFactor value="1" />
+				<SpacingFactor value="1" />
+				<TextEffects value="0" />
+				<Wrap_Text value="true" />
+			</Row>
+			<Row Type="Pagenum">
+				<Font_Size value="3.5" />
+				<Line_Type value="1" />
+				<Line_Pen value="1" />
+				<Font_Type>Segoe UI</Font_Type>
+				<Font_Pen value="1" />
+				<Row_Height value="6" />
+				<Column_Width value="30" />
+				<Border_Type value="1" />
+				<Font_Face value="0" />
+				<Align_laid_table value="3" />
+				<LeadingFactor value="-1" />
+				<WidthFactor value="1" />
+				<SpacingFactor value="1" />
+				<TextEffects value="0" />
+				<Wrap_Text value="true" />
+			</Row>
+			<Row Type="Headline_Separator">
+				<Font_Size value="3.5" />
+				<Line_Type value="1" />
+				<Line_Pen value="1" />
+				<Font_Type>Segoe UI</Font_Type>
+				<Font_Pen value="1" />
+				<Row_Height value="6" />
+				<Column_Width value="30" />
+				<Border_Type value="1" />
+				<Font_Face value="0" />
+				<Align_laid_table value="3" />
+				<LeadingFactor value="-1" />
+				<WidthFactor value="1" />
+				<SpacingFactor value="1" />
+				<TextEffects value="0" />
+				<Wrap_Text value="true" />
+			</Row>
+		</Row_Types>
+	</W2D_Settings>
+	<Header_Items>
+		<Header_Item>
+			<Numbers_of_Columns value="9" />
+			<Index_of_Columns value="-1" />
+			<ID_of_Item value="2178226057728" />
+			<ID_of_Ancient value="2178226057728" />
+			<ID_of_Parent value="0" />
+			<ID_of_firstChild value="2178226055936" />
+			<ID_of_previous value="0" />
+			<ID_of_next value="0" />
+			<Caption>Ведомость внутренней отделки подвала на отм. -3,600</Caption>
+			<Width_of_cell_portrait value="30" />
+			<Width_of_cell_landscape value="30" />
+			<Height_of_cell_landscape value="0" />
+			<Height_of_cell_portrait value="6" />
+			<Align_below value="1" />
+			<AlignPicture value="0" />
+			<Align value="2" />
+			<LeadingFactor value="-1" />
+			<WidthFactor value="1" />
+			<SpacingFactor value="1" />
+			<TextEffects value="0" />
+			<Face value="1" />
+			<Sort_below value="1" />
+			<Total value="0" />
+			<Unit value="" />
+			<Has_Unit value="false" />
+			<Has_Flag value="false" />
+			<Parameter_Type value="0" />
+			<Parameter_Index value="0" />
+			<Parameter_Type_Mod value="0" />
+			<Parameter_Name value="" />
+			<Parameter_Desc_Name />
+			<Parameter_Flags value="0" />
+			<IFCPropertySetName value="" />
+			<IFCTypeForProperties value="0" />
+			<IFCClassificationField value="0" />
+			<IFCPropertyType value="0" />
+			<IFCAssignmentType value="0" />
+			<IFCAssignmentName value="" />
+			<IFCTypeProductType value="0" />
+			<IFCTypeProductSpecificType value="0" />
+			<IFCTypeProductName value="" />
+			<DatabaseGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyName value="" />
+			<ACPropertyGroup value="" />
+			<ACPropertyType value="" />
+			<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+			<UniValue>
+				<HasVariant>false</HasVariant>
+			</UniValue>
+			<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			<UniqueID value="551B4A54-664F-4364-8DDF-027F001A0860" />
+			<MergeParameters>
+				<AffectsMerge>true</AffectsMerge>
+				<Action>None</Action>
+				<SeparatorString>, </SeparatorString>
+				<ShowNumberOfItemsMerged>false</ShowNumberOfItemsMerged>
+				<Allowance>ConcatenateMandatory</Allowance>
+			</MergeParameters>
+		</Header_Item>
+		<Header_Item>
+			<Numbers_of_Columns value="9" />
+			<Index_of_Columns value="1" />
+			<ID_of_Item value="2178226055936" />
+			<ID_of_Ancient value="2178226057728" />
+			<ID_of_Parent value="2178226057728" />
+			<ID_of_firstChild value="0" />
+			<ID_of_previous value="0" />
+			<ID_of_next value="2179284748288" />
+			<Caption>№ Помещений</Caption>
+			<Width_of_cell_portrait value="35" />
+			<Width_of_cell_landscape value="570" />
+			<Height_of_cell_landscape value="0" />
+			<Height_of_cell_portrait value="0" />
+			<Align_below value="2" />
+			<AlignPicture value="0" />
+			<Align value="2" />
+			<LeadingFactor value="-1" />
+			<WidthFactor value="1" />
+			<SpacingFactor value="1" />
+			<TextEffects value="0" />
+			<Face value="1" />
+			<Sort_below value="1" />
+			<Total value="0" />
+			<Unit value="" />
+			<Has_Unit value="true" />
+			<Has_Flag value="false" />
+			<Parameter_Type value="180" />
+			<Parameter_Index value="-1604" />
+			<Parameter_Type_Mod value="0" />
+			<Parameter_Name value="" />
+			<Parameter_Desc_Name>Помещения ведомости</Parameter_Desc_Name>
+			<Parameter_Flags value="128" />
+			<IFCPropertySetName value="" />
+			<IFCTypeForProperties value="0" />
+			<IFCClassificationField value="0" />
+			<IFCPropertyType value="0" />
+			<IFCAssignmentType value="0" />
+			<IFCAssignmentName value="" />
+			<IFCTypeProductType value="0" />
+			<IFCTypeProductSpecificType value="0" />
+			<IFCTypeProductName value="" />
+			<DatabaseGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyName value="Помещения ведомости" />
+			<ACPropertyGroup value="Внутренняя отделка" />
+			<ACPropertyType value="1.3" />
+			<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+			<UniValue>
+				<HasVariant>false</HasVariant>
+			</UniValue>
+			<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			<UniqueID value="DF651158-4EFE-401E-A5A5-B732DF5C6AE5" />
+			<MergeParameters>
+				<AffectsMerge>true</AffectsMerge>
+				<Action>None</Action>
+				<SeparatorString>, </SeparatorString>
+				<ShowNumberOfItemsMerged>false</ShowNumberOfItemsMerged>
+				<Allowance>ConcatenateMandatory</Allowance>
+			</MergeParameters>
+		</Header_Item>
+		<Header_Item>
+			<Numbers_of_Columns value="9" />
+			<Index_of_Columns value="-1" />
+			<ID_of_Item value="2179284748288" />
+			<ID_of_Ancient value="2178226057728" />
+			<ID_of_Parent value="2178226057728" />
+			<ID_of_firstChild value="2179284757248" />
+			<ID_of_previous value="2178226055936" />
+			<ID_of_next value="2179284755456" />
+			<Caption>Потолок</Caption>
+			<Width_of_cell_portrait value="45" />
+			<Width_of_cell_landscape value="30" />
+			<Height_of_cell_landscape value="0" />
+			<Height_of_cell_portrait value="0" />
+			<Align_below value="1" />
+			<AlignPicture value="0" />
+			<Align value="2" />
+			<LeadingFactor value="-1" />
+			<WidthFactor value="1" />
+			<SpacingFactor value="1" />
+			<TextEffects value="0" />
+			<Face value="1" />
+			<Sort_below value="1" />
+			<Total value="0" />
+			<Unit value="" />
+			<Has_Unit value="false" />
+			<Has_Flag value="false" />
+			<Parameter_Type value="0" />
+			<Parameter_Index value="0" />
+			<Parameter_Type_Mod value="0" />
+			<Parameter_Name value="" />
+			<Parameter_Desc_Name />
+			<Parameter_Flags value="0" />
+			<IFCPropertySetName value="" />
+			<IFCTypeForProperties value="0" />
+			<IFCClassificationField value="0" />
+			<IFCPropertyType value="0" />
+			<IFCAssignmentType value="0" />
+			<IFCAssignmentName value="" />
+			<IFCTypeProductType value="0" />
+			<IFCTypeProductSpecificType value="0" />
+			<IFCTypeProductName value="" />
+			<DatabaseGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyName value="" />
+			<ACPropertyGroup value="" />
+			<ACPropertyType value="" />
+			<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+			<UniValue>
+				<HasVariant>false</HasVariant>
+			</UniValue>
+			<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			<UniqueID value="CAABDA71-B759-4D46-98AB-028CB3F58259" />
+			<MergeParameters>
+				<AffectsMerge>true</AffectsMerge>
+				<Action>None</Action>
+				<SeparatorString>, </SeparatorString>
+				<ShowNumberOfItemsMerged>false</ShowNumberOfItemsMerged>
+				<Allowance>ConcatenateMandatory</Allowance>
+			</MergeParameters>
+		</Header_Item>
+		<Header_Item>
+			<Numbers_of_Columns value="9" />
+			<Index_of_Columns value="2" />
+			<ID_of_Item value="2179284757248" />
+			<ID_of_Ancient value="2178226057728" />
+			<ID_of_Parent value="2179284748288" />
+			<ID_of_firstChild value="0" />
+			<ID_of_previous value="0" />
+			<ID_of_next value="2179284751872" />
+			<Caption>Вид отделки</Caption>
+			<Width_of_cell_portrait value="35" />
+			<Width_of_cell_landscape value="540" />
+			<Height_of_cell_landscape value="0" />
+			<Height_of_cell_portrait value="6" />
+			<Align_below value="2" />
+			<AlignPicture value="0" />
+			<Align value="2" />
+			<LeadingFactor value="-1" />
+			<WidthFactor value="1" />
+			<SpacingFactor value="1" />
+			<TextEffects value="0" />
+			<Face value="1" />
+			<Sort_below value="0" />
+			<Total value="0" />
+			<Unit value="" />
+			<Has_Unit value="true" />
+			<Has_Flag value="false" />
+			<Parameter_Type value="180" />
+			<Parameter_Index value="-1604" />
+			<Parameter_Type_Mod value="0" />
+			<Parameter_Name value="" />
+			<Parameter_Desc_Name>Отделка потолка</Parameter_Desc_Name>
+			<Parameter_Flags value="128" />
+			<IFCPropertySetName value="" />
+			<IFCTypeForProperties value="0" />
+			<IFCClassificationField value="0" />
+			<IFCPropertyType value="0" />
+			<IFCAssignmentType value="0" />
+			<IFCAssignmentName value="" />
+			<IFCTypeProductType value="0" />
+			<IFCTypeProductSpecificType value="0" />
+			<IFCTypeProductName value="" />
+			<DatabaseGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyName value="Отделка потолка" />
+			<ACPropertyGroup value="Внутренняя отделка" />
+			<ACPropertyType value="1.3" />
+			<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+			<UniValue>
+				<HasVariant>false</HasVariant>
+			</UniValue>
+			<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			<UniqueID value="7021550C-2E20-40C0-AEB3-F561060A2853" />
+			<MergeParameters>
+				<AffectsMerge>true</AffectsMerge>
+				<Action>None</Action>
+				<SeparatorString>, </SeparatorString>
+				<ShowNumberOfItemsMerged>false</ShowNumberOfItemsMerged>
+				<Allowance>ConcatenateMandatory</Allowance>
+			</MergeParameters>
+		</Header_Item>
+		<Header_Item>
+			<Numbers_of_Columns value="9" />
+			<Index_of_Columns value="3" />
+			<ID_of_Item value="2179284751872" />
+			<ID_of_Ancient value="2178226057728" />
+			<ID_of_Parent value="2179284748288" />
+			<ID_of_firstChild value="0" />
+			<ID_of_previous value="2179284757248" />
+			<ID_of_next value="0" />
+			<Caption>S, м2</Caption>
+			<Width_of_cell_portrait value="12" />
+			<Width_of_cell_landscape value="540" />
+			<Height_of_cell_landscape value="0" />
+			<Height_of_cell_portrait value="6" />
+			<Align_below value="2" />
+			<AlignPicture value="0" />
+			<Align value="2" />
+			<LeadingFactor value="-1" />
+			<WidthFactor value="1" />
+			<SpacingFactor value="1" />
+			<TextEffects value="0" />
+			<Face value="1" />
+			<Sort_below value="0" />
+			<Total value="0" />
+			<Unit value="" />
+			<Has_Unit value="true" />
+			<Has_Flag value="false" />
+			<Parameter_Type value="180" />
+			<Parameter_Index value="-1604" />
+			<Parameter_Type_Mod value="0" />
+			<Parameter_Name value="" />
+			<Parameter_Desc_Name>Площадь потолка</Parameter_Desc_Name>
+			<Parameter_Flags value="0" />
+			<IFCPropertySetName value="" />
+			<IFCTypeForProperties value="0" />
+			<IFCClassificationField value="0" />
+			<IFCPropertyType value="0" />
+			<IFCAssignmentType value="0" />
+			<IFCAssignmentName value="" />
+			<IFCTypeProductType value="0" />
+			<IFCTypeProductSpecificType value="0" />
+			<IFCTypeProductName value="" />
+			<DatabaseGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyName value="Площадь потолка" />
+			<ACPropertyGroup value="Внутренняя отделка" />
+			<ACPropertyType value="1.2" />
+			<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+			<UniValue>
+				<HasVariant>false</HasVariant>
+			</UniValue>
+			<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			<UniqueID value="DD01A404-490D-46F4-92D7-2029921B27A7" />
+			<MergeParameters>
+				<AffectsMerge>false</AffectsMerge>
+				<Action>Sum</Action>
+				<SeparatorString>, </SeparatorString>
+				<ShowNumberOfItemsMerged>false</ShowNumberOfItemsMerged>
+				<Allowance>None</Allowance>
+			</MergeParameters>
+		</Header_Item>
+		<Header_Item>
+			<Numbers_of_Columns value="9" />
+			<Index_of_Columns value="-1" />
+			<ID_of_Item value="2179284755456" />
+			<ID_of_Ancient value="2178226057728" />
+			<ID_of_Parent value="2178226057728" />
+			<ID_of_firstChild value="2175765248256" />
+			<ID_of_previous value="2179284748288" />
+			<ID_of_next value="2178527080960" />
+			<Caption>Стены</Caption>
+			<Width_of_cell_portrait value="96.9999999999999" />
+			<Width_of_cell_landscape value="30" />
+			<Height_of_cell_landscape value="-5" />
+			<Height_of_cell_portrait value="0" />
+			<Align_below value="1" />
+			<AlignPicture value="0" />
+			<Align value="2" />
+			<LeadingFactor value="-1" />
+			<WidthFactor value="1" />
+			<SpacingFactor value="1" />
+			<TextEffects value="0" />
+			<Face value="1" />
+			<Sort_below value="1" />
+			<Total value="0" />
+			<Unit value="" />
+			<Has_Unit value="false" />
+			<Has_Flag value="false" />
+			<Parameter_Type value="0" />
+			<Parameter_Index value="0" />
+			<Parameter_Type_Mod value="0" />
+			<Parameter_Name value="" />
+			<Parameter_Desc_Name />
+			<Parameter_Flags value="0" />
+			<IFCPropertySetName value="" />
+			<IFCTypeForProperties value="0" />
+			<IFCClassificationField value="0" />
+			<IFCPropertyType value="0" />
+			<IFCAssignmentType value="0" />
+			<IFCAssignmentName value="" />
+			<IFCTypeProductType value="0" />
+			<IFCTypeProductSpecificType value="0" />
+			<IFCTypeProductName value="" />
+			<DatabaseGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyName value="" />
+			<ACPropertyGroup value="" />
+			<ACPropertyType value="" />
+			<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+			<UniValue>
+				<HasVariant>false</HasVariant>
+			</UniValue>
+			<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			<UniqueID value="A6EAD857-C2DB-4567-A062-70E901A90B9D" />
+			<MergeParameters>
+				<AffectsMerge>false</AffectsMerge>
+				<Action>None</Action>
+				<SeparatorString>, </SeparatorString>
+				<ShowNumberOfItemsMerged>false</ShowNumberOfItemsMerged>
+				<Allowance>None</Allowance>
+			</MergeParameters>
+		</Header_Item>
+		<Header_Item>
+			<Numbers_of_Columns value="9" />
+			<Index_of_Columns value="4" />
+			<ID_of_Item value="2175765248256" />
+			<ID_of_Ancient value="2178226057728" />
+			<ID_of_Parent value="2179284755456" />
+			<ID_of_firstChild value="0" />
+			<ID_of_previous value="0" />
+			<ID_of_next value="2175765237504" />
+			<Caption>Вид отделки           </Caption>
+			<Width_of_cell_portrait value="29.9999999999999" />
+			<Width_of_cell_landscape value="540" />
+			<Height_of_cell_landscape value="0" />
+			<Height_of_cell_portrait value="6" />
+			<Align_below value="2" />
+			<AlignPicture value="0" />
+			<Align value="2" />
+			<LeadingFactor value="-1" />
+			<WidthFactor value="1" />
+			<SpacingFactor value="1" />
+			<TextEffects value="0" />
+			<Face value="1" />
+			<Sort_below value="0" />
+			<Total value="0" />
+			<Unit value="" />
+			<Has_Unit value="true" />
+			<Has_Flag value="false" />
+			<Parameter_Type value="180" />
+			<Parameter_Index value="-1604" />
+			<Parameter_Type_Mod value="0" />
+			<Parameter_Name value="" />
+			<Parameter_Desc_Name>Отделка стен</Parameter_Desc_Name>
+			<Parameter_Flags value="128" />
+			<IFCPropertySetName value="" />
+			<IFCTypeForProperties value="0" />
+			<IFCClassificationField value="0" />
+			<IFCPropertyType value="0" />
+			<IFCAssignmentType value="0" />
+			<IFCAssignmentName value="" />
+			<IFCTypeProductType value="0" />
+			<IFCTypeProductSpecificType value="0" />
+			<IFCTypeProductName value="" />
+			<DatabaseGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyName value="Отделка стен" />
+			<ACPropertyGroup value="Внутренняя отделка" />
+			<ACPropertyType value="1.3" />
+			<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+			<UniValue>
+				<HasVariant>false</HasVariant>
+			</UniValue>
+			<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			<UniqueID value="40E87E63-DB46-44C0-97BA-0D9947A8185D" />
+			<MergeParameters>
+				<AffectsMerge>true</AffectsMerge>
+				<Action>None</Action>
+				<SeparatorString>, </SeparatorString>
+				<ShowNumberOfItemsMerged>false</ShowNumberOfItemsMerged>
+				<Allowance>ConcatenateMandatory</Allowance>
+			</MergeParameters>
+		</Header_Item>
+		<Header_Item>
+			<Numbers_of_Columns value="9" />
+			<Index_of_Columns value="5" />
+			<ID_of_Item value="2175765237504" />
+			<ID_of_Ancient value="2178226057728" />
+			<ID_of_Parent value="2179284755456" />
+			<ID_of_firstChild value="0" />
+			<ID_of_previous value="2175765248256" />
+			<ID_of_next value="2175765246464" />
+			<Caption>S, м2</Caption>
+			<Width_of_cell_portrait value="15.0000000000001" />
+			<Width_of_cell_landscape value="540" />
+			<Height_of_cell_landscape value="0" />
+			<Height_of_cell_portrait value="6" />
+			<Align_below value="2" />
+			<AlignPicture value="0" />
+			<Align value="2" />
+			<LeadingFactor value="-1" />
+			<WidthFactor value="1" />
+			<SpacingFactor value="1" />
+			<TextEffects value="0" />
+			<Face value="1" />
+			<Sort_below value="0" />
+			<Total value="0" />
+			<Unit value="" />
+			<Has_Unit value="true" />
+			<Has_Flag value="false" />
+			<Parameter_Type value="180" />
+			<Parameter_Index value="-1604" />
+			<Parameter_Type_Mod value="0" />
+			<Parameter_Name value="" />
+			<Parameter_Desc_Name>Площадь стен</Parameter_Desc_Name>
+			<Parameter_Flags value="0" />
+			<IFCPropertySetName value="" />
+			<IFCTypeForProperties value="0" />
+			<IFCClassificationField value="0" />
+			<IFCPropertyType value="0" />
+			<IFCAssignmentType value="0" />
+			<IFCAssignmentName value="" />
+			<IFCTypeProductType value="0" />
+			<IFCTypeProductSpecificType value="0" />
+			<IFCTypeProductName value="" />
+			<DatabaseGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyName value="Площадь стен" />
+			<ACPropertyGroup value="Внутренняя отделка" />
+			<ACPropertyType value="1.2" />
+			<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+			<UniValue>
+				<HasVariant>false</HasVariant>
+			</UniValue>
+			<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			<UniqueID value="E7F99989-1364-4B8A-BBD0-F0E1B6BA0B93" />
+			<MergeParameters>
+				<AffectsMerge>false</AffectsMerge>
+				<Action>Sum</Action>
+				<SeparatorString>, </SeparatorString>
+				<ShowNumberOfItemsMerged>false</ShowNumberOfItemsMerged>
+				<Allowance>None</Allowance>
+			</MergeParameters>
+		</Header_Item>
+		<Header_Item>
+			<Numbers_of_Columns value="9" />
+			<Index_of_Columns value="6" />
+			<ID_of_Item value="2175765246464" />
+			<ID_of_Ancient value="2178226057728" />
+			<ID_of_Parent value="2179284755456" />
+			<ID_of_firstChild value="0" />
+			<ID_of_previous value="2175765237504" />
+			<ID_of_next value="2178527082752" />
+			<Caption>Низ стен</Caption>
+			<Width_of_cell_portrait value="30" />
+			<Width_of_cell_landscape value="540" />
+			<Height_of_cell_landscape value="0" />
+			<Height_of_cell_portrait value="0" />
+			<Align_below value="2" />
+			<AlignPicture value="0" />
+			<Align value="2" />
+			<LeadingFactor value="-1" />
+			<WidthFactor value="1" />
+			<SpacingFactor value="1" />
+			<TextEffects value="0" />
+			<Face value="1" />
+			<Sort_below value="1" />
+			<Total value="0" />
+			<Unit value="" />
+			<Has_Unit value="true" />
+			<Has_Flag value="false" />
+			<Parameter_Type value="180" />
+			<Parameter_Index value="-1604" />
+			<Parameter_Type_Mod value="0" />
+			<Parameter_Name value="" />
+			<Parameter_Desc_Name>Отделка низа стен</Parameter_Desc_Name>
+			<Parameter_Flags value="128" />
+			<IFCPropertySetName value="" />
+			<IFCTypeForProperties value="0" />
+			<IFCClassificationField value="0" />
+			<IFCPropertyType value="0" />
+			<IFCAssignmentType value="0" />
+			<IFCAssignmentName value="" />
+			<IFCTypeProductType value="0" />
+			<IFCTypeProductSpecificType value="0" />
+			<IFCTypeProductName value="" />
+			<DatabaseGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyName value="Отделка низа стен" />
+			<ACPropertyGroup value="Внутренняя отделка" />
+			<ACPropertyType value="1.3" />
+			<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+			<UniValue>
+				<HasVariant>false</HasVariant>
+			</UniValue>
+			<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			<UniqueID value="EE4ABE58-5A33-4E27-A742-C3C97A221E8C" />
+			<MergeParameters>
+				<AffectsMerge>true</AffectsMerge>
+				<Action>None</Action>
+				<SeparatorString>, </SeparatorString>
+				<ShowNumberOfItemsMerged>false</ShowNumberOfItemsMerged>
+				<Allowance>ConcatenateMandatory</Allowance>
+			</MergeParameters>
+		</Header_Item>
+		<Header_Item>
+			<Numbers_of_Columns value="9" />
+			<Index_of_Columns value="7" />
+			<ID_of_Item value="2178527082752" />
+			<ID_of_Ancient value="2178226057728" />
+			<ID_of_Parent value="2179284755456" />
+			<ID_of_firstChild value="0" />
+			<ID_of_previous value="2175765246464" />
+			<ID_of_next value="2178527075584" />
+			<Caption>h, мм</Caption>
+			<Width_of_cell_portrait value="12.0000000000001" />
+			<Width_of_cell_landscape value="540" />
+			<Height_of_cell_landscape value="0" />
+			<Height_of_cell_portrait value="6" />
+			<Align_below value="2" />
+			<AlignPicture value="0" />
+			<Align value="2" />
+			<LeadingFactor value="-1" />
+			<WidthFactor value="1" />
+			<SpacingFactor value="1" />
+			<TextEffects value="0" />
+			<Face value="1" />
+			<Sort_below value="0" />
+			<Total value="0" />
+			<Unit value="" />
+			<Has_Unit value="true" />
+			<Has_Flag value="false" />
+			<Parameter_Type value="180" />
+			<Parameter_Index value="-1604" />
+			<Parameter_Type_Mod value="0" />
+			<Parameter_Name value="" />
+			<Parameter_Desc_Name>Высота низа стен, мм</Parameter_Desc_Name>
+			<Parameter_Flags value="0" />
+			<IFCPropertySetName value="WallDownHigh" />
+			<IFCTypeForProperties value="0" />
+			<IFCClassificationField value="0" />
+			<IFCPropertyType value="0" />
+			<IFCAssignmentType value="0" />
+			<IFCAssignmentName value="" />
+			<IFCTypeProductType value="0" />
+			<IFCTypeProductSpecificType value="0" />
+			<IFCTypeProductName value="" />
+			<DatabaseGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyName value="Высота низа стен, мм" />
+			<ACPropertyGroup value="Внутренняя отделка" />
+			<ACPropertyType value="1.1" />
+			<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+			<UniValue>
+				<HasVariant>false</HasVariant>
+			</UniValue>
+			<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			<UniqueID value="4C9A2DDD-DB21-48A1-B1A7-59316B2400DC" />
+			<MergeParameters>
+				<AffectsMerge>true</AffectsMerge>
+				<Action>None</Action>
+				<SeparatorString>, </SeparatorString>
+				<ShowNumberOfItemsMerged>false</ShowNumberOfItemsMerged>
+				<Allowance>None</Allowance>
+			</MergeParameters>
+		</Header_Item>
+		<Header_Item>
+			<Numbers_of_Columns value="9" />
+			<Index_of_Columns value="8" />
+			<ID_of_Item value="2178527075584" />
+			<ID_of_Ancient value="2178226057728" />
+			<ID_of_Parent value="2179284755456" />
+			<ID_of_firstChild value="0" />
+			<ID_of_previous value="2178527082752" />
+			<ID_of_next value="0" />
+			<Caption>S, м2</Caption>
+			<Width_of_cell_portrait value="12" />
+			<Width_of_cell_landscape value="540" />
+			<Height_of_cell_landscape value="0" />
+			<Height_of_cell_portrait value="6" />
+			<Align_below value="2" />
+			<AlignPicture value="0" />
+			<Align value="2" />
+			<LeadingFactor value="-1" />
+			<WidthFactor value="1" />
+			<SpacingFactor value="1" />
+			<TextEffects value="0" />
+			<Face value="1" />
+			<Sort_below value="0" />
+			<Total value="0" />
+			<Unit value="" />
+			<Has_Unit value="true" />
+			<Has_Flag value="false" />
+			<Parameter_Type value="180" />
+			<Parameter_Index value="-1604" />
+			<Parameter_Type_Mod value="0" />
+			<Parameter_Name value="" />
+			<Parameter_Desc_Name>Площадь низа стен</Parameter_Desc_Name>
+			<Parameter_Flags value="0" />
+			<IFCPropertySetName value="WallFloorArea" />
+			<IFCTypeForProperties value="0" />
+			<IFCClassificationField value="0" />
+			<IFCPropertyType value="0" />
+			<IFCAssignmentType value="0" />
+			<IFCAssignmentName value="" />
+			<IFCTypeProductType value="0" />
+			<IFCTypeProductSpecificType value="0" />
+			<IFCTypeProductName value="" />
+			<DatabaseGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyName value="Площадь низа стен" />
+			<ACPropertyGroup value="Внутренняя отделка" />
+			<ACPropertyType value="1.2" />
+			<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+			<UniValue>
+				<HasVariant>false</HasVariant>
+			</UniValue>
+			<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			<UniqueID value="88277CC0-6CC3-4D51-AF95-B6BDAEF67F4E" />
+			<MergeParameters>
+				<AffectsMerge>false</AffectsMerge>
+				<Action>Sum</Action>
+				<SeparatorString>, </SeparatorString>
+				<ShowNumberOfItemsMerged>false</ShowNumberOfItemsMerged>
+				<Allowance>None</Allowance>
+			</MergeParameters>
+		</Header_Item>
+		<Header_Item>
+			<Numbers_of_Columns value="9" />
+			<Index_of_Columns value="9" />
+			<ID_of_Item value="2178527080960" />
+			<ID_of_Ancient value="2178226057728" />
+			<ID_of_Parent value="2178226057728" />
+			<ID_of_firstChild value="0" />
+			<ID_of_previous value="2179284755456" />
+			<ID_of_next value="0" />
+			<Caption>Примечание</Caption>
+			<Width_of_cell_portrait value="29.0000000000001" />
+			<Width_of_cell_landscape value="570" />
+			<Height_of_cell_landscape value="0" />
+			<Height_of_cell_portrait value="7" />
+			<Align_below value="1" />
+			<AlignPicture value="0" />
+			<Align value="2" />
+			<LeadingFactor value="-1" />
+			<WidthFactor value="1" />
+			<SpacingFactor value="1" />
+			<TextEffects value="0" />
+			<Face value="1" />
+			<Sort_below value="0" />
+			<Total value="0" />
+			<Unit value="" />
+			<Has_Unit value="true" />
+			<Has_Flag value="false" />
+			<Parameter_Type value="180" />
+			<Parameter_Index value="-1604" />
+			<Parameter_Type_Mod value="0" />
+			<Parameter_Name value="" />
+			<Parameter_Desc_Name>Примечание</Parameter_Desc_Name>
+			<Parameter_Flags value="128" />
+			<IFCPropertySetName value="" />
+			<IFCTypeForProperties value="0" />
+			<IFCClassificationField value="0" />
+			<IFCPropertyType value="0" />
+			<IFCAssignmentType value="0" />
+			<IFCAssignmentName value="" />
+			<IFCTypeProductType value="0" />
+			<IFCTypeProductSpecificType value="0" />
+			<IFCTypeProductName value="" />
+			<DatabaseGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyGuid value="00000000-0000-0000-0000-000000000000" />
+			<ACPropertyName value="Примечание" />
+			<ACPropertyGroup value="Внутренняя отделка" />
+			<ACPropertyType value="1.3" />
+			<ACPropertyFieldSelector value="00000000-0000-0000-0000-000000000000" />
+			<UniValue>
+				<HasVariant>false</HasVariant>
+			</UniValue>
+			<GraphicOverrideCombination value="00000000-0000-0000-0000-000000000000" />
+			<UniqueID value="146A0A6B-2747-496E-81BE-C0EC16A80611" />
+			<MergeParameters>
+				<AffectsMerge>true</AffectsMerge>
+				<Action>None</Action>
+				<SeparatorString>, </SeparatorString>
+				<ShowNumberOfItemsMerged>false</ShowNumberOfItemsMerged>
+				<Allowance>ConcatenateMandatory</Allowance>
+			</MergeParameters>
+		</Header_Item>
+	</Header_Items>
+	<DimensionSettings>
+		<DimensionSetting>
+			<AutomaticDimensioning value="false" />
+			<IESDimensionInfoDimPosition value="9" />
+			<IESDimensionInfoDimType value="1" />
+			<DimDistance value="300" />
+		</DimensionSetting>
+		<DimensionSetting>
+			<AutomaticDimensioning value="false" />
+			<IESDimensionInfoDimPosition value="9" />
+			<IESDimensionInfoDimType value="1" />
+			<DimDistance value="300" />
+		</DimensionSetting>
+		<DimensionSetting>
+			<AutomaticDimensioning value="false" />
+			<IESDimensionInfoDimPosition value="9" />
+			<IESDimensionInfoDimType value="1" />
+			<DimDistance value="300" />
+		</DimensionSetting>
+		<DimensionSetting>
+			<AutomaticDimensioning value="false" />
+			<IESDimensionInfoDimPosition value="9" />
+			<IESDimensionInfoDimType value="1" />
+			<DimDistance value="300" />
+		</DimensionSetting>
+		<DimensionSetting>
+			<AutomaticDimensioning value="false" />
+			<IESDimensionInfoDimPosition value="9" />
+			<IESDimensionInfoDimType value="1" />
+			<DimDistance value="300" />
+		</DimensionSetting>
+		<DimensionSetting>
+			<AutomaticDimensioning value="false" />
+			<IESDimensionInfoDimPosition value="9" />
+			<IESDimensionInfoDimType value="1" />
+			<DimDistance value="300" />
+		</DimensionSetting>
+		<DimensionSetting>
+			<AutomaticDimensioning value="false" />
+			<IESDimensionInfoDimPosition value="9" />
+			<IESDimensionInfoDimType value="1" />
+			<DimDistance value="300" />
+		</DimensionSetting>
+	</DimensionSettings>
+	<FieldCustomDataStore>
+		<NumberOf value="0" />
+	</FieldCustomDataStore>
+</Scheme_Settings>

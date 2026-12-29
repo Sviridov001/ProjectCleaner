@@ -28,7 +28,8 @@ private:
 		BtnMasonryDims		= 12,
 		BtnLintels			= 13,
 		BtnSchedule			= 14,
-		BtnAbout			= 15
+		BtnAbout			= 15,
+		BtnDuplicates       = 16
 	};
 
 	DG::IconButton	btnScanDeleteViews;
@@ -46,12 +47,14 @@ private:
 	DG::IconButton	btnLintels;
 	DG::IconButton	btnSchedule;
 	DG::IconButton	btnAbout;
+	DG::IconButton	btnDuplicates;
 
 	// Thin lines between the button groups (same grouping as the add-on menu)
 	DG::Separator	sepGroup1;
 	DG::Separator	sepGroup2;
 	DG::Separator	sepGroup3;
 	DG::Separator	sepGroup4;
+	DG::Separator	sepGroup5;
 
 	ProjectCleanerPalette ();
 

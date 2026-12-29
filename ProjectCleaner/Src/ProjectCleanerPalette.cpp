@@ -17,27 +17,28 @@ extern GSErrCode Do_CreateZonesFromHatches (void);
 extern GSErrCode Do_CreateSlabsFromHatches (void);
 extern GSErrCode Do_DimChainWallOpenings (void);
 extern GSErrCode Do_WallThicknessChain (void);
+extern GSErrCode Do_FindDuplicates (void);
 extern GSErrCode Do_About (void);
 
 #define PAL_RES_ID 32600
 
 // Icon button geometry: 32x32 buttons, 2 px inside a group and 12 px between
 // groups. The groups follow the add-on menu topics:
-//   cleanup (4) | analysis (3) | create (2) | dimensions (5) | service (1)
-static const short kBtnCount = 15;
+//   cleanup (4) | quality (1) | analysis (3) | create (2) | dimensions (5) | service (1)
+static const short kBtnCount = 16;
 static const short kBtnStep  = 34;
 static const short kGroupGap = 12;
-static const short kHorizWidth  = 556;
+static const short kHorizWidth  = 600;
 static const short kHorizHeight = 34;
 static const short kVertWidth   = 48;
-static const short kVertHeight  = 560;
-static const short kHorizX[kBtnCount] = { 4, 38, 72, 106, 150, 184, 218, 262, 296, 340, 374, 408, 442, 476, 520 };
-static const short kVertY[kBtnCount]  = { 2, 36, 70, 104, 150, 184, 218, 264, 298, 344, 378, 412, 446, 480, 526 };
+static const short kVertHeight  = 606;
+static const short kHorizX[kBtnCount] = { 4, 38, 72, 106, 150, 194, 228, 262, 306, 340, 384, 418, 452, 486, 520, 564 };
+static const short kVertY[kBtnCount]  = { 2, 36, 70, 104, 150, 196, 230, 264, 310, 344, 390, 424, 458, 492, 526, 572 };
 
 // Vertical separator lines between the groups (same offsets as kHorizX/kVertY)
-static const short kSepCount = 4;
-static const short kHorizSepX[kSepCount] = { 143, 255, 333, 513 };
-static const short kVertSepY[kSepCount]  = { 143, 257, 337, 519 };
+static const short kSepCount = 5;
+static const short kHorizSepX[kSepCount] = { 143, 187, 299, 377, 557 };
+static const short kVertSepY[kSepCount]  = { 143, 189, 303, 383, 565 };
 
 // {6B1E4A72-3C58-4D9E-9F27-08B5A1C6D3E4}
 static const GS::Guid s_PaletteGuid ("6B1E4A72-3C58-4D9E-9F27-08B5A1C6D3E4");
@@ -111,10 +112,12 @@ ProjectCleanerPalette::ProjectCleanerPalette ():
 	btnLintels			(GetReference (), BtnLintels),
 	btnSchedule			(GetReference (), BtnSchedule),
 	btnAbout			(GetReference (), BtnAbout),
-	sepGroup1			(GetReference (), 16),
-	sepGroup2			(GetReference (), 17),
-	sepGroup3			(GetReference (), 18),
-	sepGroup4			(GetReference (), 19)
+	btnDuplicates       (GetReference (), BtnDuplicates),
+	sepGroup1			(GetReference (), 17),
+	sepGroup2			(GetReference (), 18),
+	sepGroup3			(GetReference (), 19),
+	sepGroup4			(GetReference (), 20),
+	sepGroup5			(GetReference (), 21)
 {
 	this->Attach (*this);
 	AttachToAllItems (*this);
@@ -142,13 +145,13 @@ ProjectCleanerPalette::~ProjectCleanerPalette ()
 void ProjectCleanerPalette::ApplyDockLayout (bool horizontal)
 {
 	DG::IconButton* buttons[kBtnCount] = {
-		&btnScanDeleteViews, &btnScanDeleteLibrary, &btnScanLayers, &btnMasterLayouts,
+		&btnScanDeleteViews, &btnScanDeleteLibrary, &btnScanLayers, &btnMasterLayouts, &btnDuplicates,
 		&btnHatchArea, &btnLineLength, &btnWallVolume, &btnCreateZones, &btnCreateSlabs,
 		&btnDimChain, &btnWallChain, &btnMasonryDims, &btnLintels, &btnSchedule, &btnAbout
 	};
 
 	DG::Separator* seps[kSepCount] = {
-		&sepGroup1, &sepGroup2, &sepGroup3, &sepGroup4
+		&sepGroup1, &sepGroup2, &sepGroup3, &sepGroup4, &sepGroup5
 	};
 
 	if (horizontal) {
@@ -237,6 +240,8 @@ void ProjectCleanerPalette::ItemToolTipRequested (const DG::ItemHelpEvent& ev, G
 		index = BtnLintels;
 	else if (item == &btnSchedule)
 		index = BtnSchedule;
+	else if (item == &btnDuplicates)
+		index = BtnDuplicates;
 	else if (item == &btnAbout)
 		index = BtnAbout;
 
@@ -281,6 +286,8 @@ void ProjectCleanerPalette::PanelToolTipRequested (const DG::PanelHelpEvent& ev,
 		index = BtnLintels;
 	else if (item == &btnSchedule)
 		index = BtnSchedule;
+	else if (item == &btnDuplicates)
+		index = BtnDuplicates;
 	else if (item == &btnAbout)
 		index = BtnAbout;
 
@@ -346,6 +353,7 @@ void ProjectCleanerPalette::UpdateButtonStates ()
 	btnScanDeleteLibrary.SetStatus (plan);
 	btnScanLayers.SetStatus (plan);
 	btnMasterLayouts.SetStatus (plan);
+	btnDuplicates.SetStatus (plan);
 	btnCreateZones.SetStatus (plan);
 	btnCreateSlabs.SetStatus (plan);
 	btnDimChain.SetStatus (plan);
@@ -403,6 +411,8 @@ void ProjectCleanerPalette::ButtonClicked (const DG::ButtonClickEvent& ev)
 		Do_ScanUnusedLayers ();
 	else if (ev.GetSource () == &btnMasterLayouts)
 		Do_ScanUnusedMasterLayouts ();
+	else if (ev.GetSource () == &btnDuplicates)
+		Do_FindDuplicates ();
 	else if (ev.GetSource () == &btnCreateZones)
 		Do_CreateZonesFromHatches ();
 	else if (ev.GetSource () == &btnCreateSlabs)
